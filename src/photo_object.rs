@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
 use std::cell::{Cell, OnceCell, Ref, RefCell};
 
 use gtk::glib;
@@ -6,35 +9,33 @@ use gtk::subclass::prelude::*;
 
 use crate::photo::Photo;
 
-// Warum gibt es das?
+// Why does this exist?
 //
-// `gio::ListStore` (das Datenmodell für GridView/ListView) kann nur
-// GObjects speichern, kein beliebiges Rust-Struct. `PhotoObject` ist deshalb
-// ein dünner GObject-Wrapper um unser `Photo`.
+// `gio::ListStore` (the data model behind GridView/ListView) can only store
+// GObjects, not arbitrary Rust structs. `PhotoObject` is therefore a thin
+// GObject wrapper around our `Photo`.
 //
-// Das Muster hat immer zwei Teile:
-//   1. `mod imp`: das Innenleben (die Daten)
-//   2. `glib::wrapper!`: die Hülle, mit der der Rest der App arbeitet
-// In Java wäre das eine Klasse. Hier sind es zwei, weil GObject (C) das so will.
+// The pattern always has two parts:
+//   1. `mod imp`: the inner part (the data)
+//   2. `glib::wrapper!`: the outer shell the rest of the app works with
 mod imp {
     use super::*;
 
-    /// `OnceCell<Photo>`: ein Feld, das genau EINMAL gesetzt werden darf.
-    /// Danach ist es nur noch lesbar. Wir brauchen das, weil GObject erst das
-    /// leere Objekt baut (`Default`) und wir die Daten erst danach einfüllen.
+    /// `OnceCell<Photo>`: a field that may be set exactly ONCE and is read-only
+    /// afterwards. GObject first builds an empty object (`Default`), and the data is
+    /// filled in afterwards.
     ///
-    /// Darin sitzt eine `RefCell<Photo>`, weil sich die GPS-Daten ändern können
-    /// (nach dem Schreiben in die Datei). `has_gps` ist zusätzlich eine
-    /// GObject-Property: Widgets können darauf lauschen (wie ein
-    /// `PropertyChangeListener` in Java) und sich selbst aktualisieren.
+    /// The `Photo` sits in a `RefCell` because its GPS data can change (after it has
+    /// been written to the file). `has_gps` is additionally a GObject property:
+    /// widgets can listen to it and update themselves when it changes.
     #[derive(Default, glib::Properties)]
     #[properties(wrapper_type = super::PhotoObject)]
     pub struct PhotoObject {
         pub photo: OnceCell<RefCell<Photo>>,
         #[property(get)]
         pub has_gps: Cell<bool>,
-        /// Aus welchem Panel stammt das Foto (0 = links, 1 = rechts)? Bestimmt
-        /// die Rahmenfarbe auf der Karte.
+        /// Which panel the photo comes from (0 = left, 1 = right). Determines the
+        /// frame color on the map.
         pub panel: Cell<usize>,
     }
 
@@ -42,7 +43,7 @@ mod imp {
     impl ObjectSubclass for PhotoObject {
         const NAME: &'static str = "GeotaggingPhotoObject";
         type Type = super::PhotoObject;
-        type ParentType = glib::Object; // Java: extends Object
+        type ParentType = glib::Object;
     }
 
     #[glib::derived_properties]
@@ -56,13 +57,13 @@ glib::wrapper! {
 impl PhotoObject {
     pub fn new(photo: Photo) -> Self {
         let obj: Self = glib::Object::new();
-        // `.set()` gibt ein `Result` zurück: Fehler, falls schon gesetzt.
-        // Das kann hier nicht passieren, daher `expect` (Panic mit Nachricht).
+        // `.set()` returns a `Result`: an error if it was already set.
+        // That cannot happen here, hence `expect` (panic with a message).
         obj.imp().has_gps.set(photo.gps.is_some());
         obj.imp()
             .photo
             .set(RefCell::new(photo))
-            .expect("Photo wird nur einmal gesetzt");
+            .expect("photo is set only once");
         obj
     }
 
@@ -74,20 +75,20 @@ impl PhotoObject {
         self.imp().panel.set(panel);
     }
 
-    /// Gibt Lesezugriff auf das Photo zurück. `Ref` ist ein "Leihschein" der
-    /// `RefCell`: solange er lebt, darf niemand `set_gps` aufrufen (sonst Panic).
-    /// Deshalb den Wert nicht lange festhalten.
+    /// Read access to the photo. `Ref` is a "loan slip" from the `RefCell`: while
+    /// it lives, nobody may call `set_gps` (otherwise: panic). So do not hold on to
+    /// it for long.
     pub fn photo(&self) -> Ref<'_, Photo> {
-        self.imp().photo.get().expect("Photo ist gesetzt").borrow()
+        self.imp().photo.get().expect("photo is set").borrow()
     }
 
-    /// Setzt die Position (nachdem sie in die Datei geschrieben wurde) und
-    /// meldet die Änderung allen, die auf `has-gps` lauschen.
+    /// Stores the position (after it has been written to the file) and notifies
+    /// everyone listening to `has-gps`.
     pub fn set_gps(&self, lat: f64, lon: f64) {
         self.imp()
             .photo
             .get()
-            .expect("Photo ist gesetzt")
+            .expect("photo is set")
             .borrow_mut()
             .gps = Some((lat, lon));
         self.imp().has_gps.set(true);

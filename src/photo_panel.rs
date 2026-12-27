@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -6,38 +9,37 @@ use adw::prelude::*;
 use glib::clone;
 use gtk::{gdk, gio, glib, pango};
 
+use crate::i18n::{ntr_f, tr, tr_f};
 use crate::photo::{self, Photo};
 use crate::photo_object::PhotoObject;
 use crate::thumbnails;
 
-/// Baut ein komplettes Foto-Panel: Kopfzeile (Ordner wählen), Thumbnail-Raster,
-/// Fußzeile (Zoom und Zähler).
+/// Builds a complete photo panel: header bar (choose folder), thumbnail grid,
+/// footer (zoom and counter).
 ///
-/// Das Ergebnis besteht aus zwei Teilen: dem Widget zum Einhängen und dem
-/// Datenmodell, das die Karte beobachten kann. Ein `struct` als Rückgabewert
-/// ersetzt hier das, was in Java ein kleines Value-Objekt oder ein Record wäre.
+/// The result has two parts: the widget to embed and the data model the map can
+/// observe.
 pub struct PhotoPanel {
     pub widget: adw::ToolbarView,
     pub store: gio::ListStore,
-    /// Die Auswahl im Raster (Mehrfachauswahl). Die Karte fragt sie ab, wenn man
-    /// Koordinaten übernehmen will.
+    /// The selection in the grid (multiple selection). The map queries it when
+    /// coordinates are to be applied.
     pub selection: gtk::MultiSelection,
-    /// Wer über Klicks auf ein Foto informiert werden will (die Karte).
+    /// Whoever wants to be informed about clicks on a photo (the map).
     clicked: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>>,
 }
 
 impl PhotoPanel {
-    /// Wird aufgerufen, wenn man ein Foto im Raster anklickt. Die Auswahl
-    /// funktioniert weiter wie gewohnt.
+    /// Called when a photo in the grid is clicked. Selection keeps working as usual.
     pub fn connect_photo_clicked(&self, callback: impl Fn(&PhotoObject) + 'static) {
         *self.clicked.borrow_mut() = Some(Rc::new(callback));
     }
 }
 
-/// Die ausgewählten Fotos, die noch keine GPS-Daten haben. Nur sie sind Ziele
-/// für "Koordinaten übernehmen".
+/// The selected photos that have no GPS data yet. Only they are targets for
+/// "apply coordinates".
 pub fn selected_without_gps(selection: &gtk::MultiSelection) -> Vec<PhotoObject> {
-    // Index-Schleife aus demselben Grund wie in `PhotoMap::show_photos`.
+    // Index loop for the same reason as in `PhotoMap::update_photos`.
     (0..selection.n_items())
         .filter(|&i| selection.is_selected(i))
         .filter_map(|i| selection.item(i).and_downcast::<PhotoObject>())
@@ -45,38 +47,36 @@ pub fn selected_without_gps(selection: &gtk::MultiSelection) -> Vec<PhotoObject>
         .collect()
 }
 
-/// Es gibt keine eigene Panel-Klasse: eine Funktion, die Widgets
-/// zusammensteckt, reicht für den Anfang.
+/// There is no panel class of its own: a function that plugs widgets together is
+/// enough for now.
 ///
-/// `index` ist die Nummer des Panels (0 = links, 1 = rechts). Sie bestimmt die
-/// Farbe aus den Einstellungen.
+/// `index` is the number of the panel (0 = left, 1 = right). It determines the
+/// color from the settings.
 pub fn photo_panel(index: usize) -> PhotoPanel {
-    // Das Datenmodell: eine Liste von PhotoObjects. Das GridView schaut darauf.
+    // The data model: a list of PhotoObjects. The GridView looks at it.
     let store = gio::ListStore::new::<PhotoObject>();
 
-    // Der Zoom: Wert, Minimum, Maximum, Schritt, Seitenschritt, Seitengröße.
-    // Ein Adjustment ist ein Wert mit Benachrichtigung. Regler und Thumbnails
-    // hängen alle daran.
+    // The zoom: value, minimum, maximum, step, page step, page size. An Adjustment
+    // is a value with notification; slider and thumbnails all hang on it.
     let zoom = gtk::Adjustment::new(128.0, 64.0, 256.0, 8.0, 32.0, 0.0);
 
-    // --- Root-Ordner ---
-    // `Rc<RefCell<PathBuf>>` ist Rusts Antwort auf "ein Objekt, das mehrere
-    // Stellen kennen UND ändern dürfen" (in Java wäre das einfach eine Referenz
-    // auf ein Objekt mit Setter):
-    //   Rc      = Referenzzähler, mehrere Besitzer (nur in einem Thread!)
-    //   RefCell = Änderung auch über `&` erlaubt, geprüft zur Laufzeit
+    // --- Root folder ---
+    // `Rc<RefCell<PathBuf>>` is Rust's answer to "an object that several places
+    // know AND may change":
+    //   Rc      = reference counter, several owners (single thread only!)
+    //   RefCell = mutation through `&` allowed, checked at run time
     let root_path = Rc::new(RefCell::new(default_root()));
 
-    // --- Kopfzeile ---
-    // Links: Icon-Knopf wählt den Root. Rechts: Name des aktuellen Ordners,
-    // Klick öffnet den Unterordner-Baum.
+    // --- Header bar ---
+    // Left: an icon button chooses the root. Right: name of the current folder, a
+    // click opens the subfolder tree.
     let root_button = gtk::Button::builder()
         .icon_name("folder-open-symbolic")
-        .tooltip_text("Root-Ordner wählen…")
+        .tooltip_text(tr("Choose root folder…"))
         .build();
 
     let folder_label = gtk::Label::builder()
-        .label("Ordner wählen")
+        .label(tr("Choose folder"))
         .xalign(0.0)
         .hexpand(true)
         .ellipsize(pango::EllipsizeMode::End)
@@ -85,7 +85,7 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     folder_content.append(&folder_label);
     folder_content.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
 
-    // Das Popover: oben der Root selbst, darunter der Baum seiner Unterordner.
+    // The popover: the root itself at the top, the tree of its subfolders below.
     let root_row_label = gtk::Label::builder()
         .xalign(0.0)
         .ellipsize(pango::EllipsizeMode::End)
@@ -124,13 +124,13 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
 
     let top: gtk::Box = gtk::Box::builder().spacing(6).build();
     top.add_css_class("toolbar");
-    // Farbiger Strich unter der Kopfzeile: zeigt, zu welcher Farbe das Panel gehört.
+    // Colored line below the header bar: shows which color the panel belongs to.
     top.add_css_class(&format!("panel-accent-{index}"));
     top.append(&root_button);
     top.append(&folder_button);
 
-    // --- Mitte: Raster ---
-    // MultiSelection: erlaubt Mehrfachauswahl (Strg/Umschalt), brauchen wir später.
+    // --- Middle: grid ---
+    // MultiSelection: allows selecting several items (Ctrl/Shift).
     let selection = gtk::MultiSelection::new(Some(store.clone()));
     let clicked: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>> = Rc::default();
     let grid = gtk::GridView::builder()
@@ -144,7 +144,7 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         .hscrollbar_policy(gtk::PolicyType::Never)
         .build();
 
-    // --- Fußzeile ---
+    // --- Footer ---
     let zoom_scale = gtk::Scale::new(gtk::Orientation::Horizontal, Some(&zoom));
     zoom_scale.set_hexpand(true);
     zoom_scale.set_draw_value(false);
@@ -156,21 +156,20 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     bottom.append(&zoom_scale);
     bottom.append(&count_label);
 
-    // --- Verdrahten ---
-    // `clone!` ist ein Makro, das die Variablen für den Closure kopiert.
-    //   #[strong] = echte Kopie der Referenz (hält das Objekt am Leben)
-    //   #[weak]   = schwache Referenz: bricht Referenzzyklen
+    // --- Wiring ---
+    // `clone!` is a macro that copies the variables for the closure.
+    //   #[strong] = a real copy of the reference (keeps the object alive)
+    //   #[weak]   = weak reference: breaks reference cycles
     //
-    // Warum weak bei den Labels? Der Button lebt im selben Widget-Baum wie die
-    // Labels. Hielte der Closure (im Button) sie stark fest, würden sich Button
-    // und Labels gegenseitig am Leben halten und nie freigegeben werden. Das
-    // ist ein Speicherleck, das der Compiler NICHT verhindert. Den Store dagegen
-    // kennt der Button nicht zurück, also reicht `strong`.
+    // Why weak for the labels? The button lives in the same widget tree as the
+    // labels. If the closure (in the button) held them strongly, button and labels
+    // would keep each other alive and never be freed. That is a memory leak the
+    // compiler does NOT prevent. The store does not know the button, so `strong` is
+    // fine there.
     //
-    // "Ordner öffnen" wird von mehreren Stellen gebraucht (Baum, Root-Zeile,
-    // Root-Dialog). Wir bauen den Closure einmal und teilen ihn:
-    // `Rc<dyn Fn(&Path)>` = geteilte Funktion, die einen Pfad nimmt.
-    // (Java: ein `Consumer<Path>`, den man herumreicht.)
+    // "Open folder" is needed in several places (tree, root row, root dialog). We
+    // build the closure once and share it:
+    // `Rc<dyn Fn(&Path)>` = shared function that takes a path.
     let load_generation = Rc::new(Cell::new(0u32));
     let open_folder: Rc<dyn Fn(&Path)> = Rc::new(clone!(
         #[strong]
@@ -189,13 +188,12 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         }
     ));
 
-    // Klick auf einen Eintrag im Baum:
-    //   - Ordner ohne Unterordner            -> sofort die Fotos laden
-    //   - Ordner mit Unterordnern, zugeklappt -> aufklappen
-    //   - Ordner mit Unterordnern, aufgeklappt -> die Fotos laden
-    // Der aufgeklappte Zustand ist zugleich das "Merken": Der erste Klick
-    // klappt auf, der zweite lädt. Das funktioniert auch, wenn der Ordner
-    // vorher über den Pfeil geöffnet wurde.
+    // A click on an entry in the tree:
+    //   - folder without subfolders          -> load the photos right away
+    //   - folder with subfolders, collapsed  -> expand
+    //   - folder with subfolders, expanded   -> load the photos
+    // The expanded state doubles as the memory: the first click expands, the second
+    // loads. This also works if the folder was opened with the arrow before.
     tree_view.connect_activate(clone!(
         #[strong]
         open_folder,
@@ -215,21 +213,21 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         }
     ));
 
-    // Klick auf die Root-Zeile oben im Popover
+    // A click on the root row at the top of the popover.
     root_row.connect_clicked(clone!(
         #[strong]
         open_folder,
         #[strong]
         root_path,
         move |_| {
-            // Erst kopieren, dann freigeben: `borrow()` sperrt die RefCell,
-            // solange das Ergebnis lebt. Lange Sperren sind eine Fehlerquelle.
+            // Copy first, then release: `borrow()` locks the RefCell while the result
+            // lives. Long locks are a source of errors.
             let path = root_path.borrow().clone();
             open_folder(&path);
         }
     ));
 
-    // Icon-Knopf: neuen Root wählen
+    // Icon button: choose a new root.
     root_button.connect_clicked(clone!(
         #[strong]
         open_folder,
@@ -253,8 +251,8 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     view.add_bottom_bar(&bottom);
     view.set_content(Some(&scroller));
 
-    // `store` wird hier verschoben (Move). Das geht, weil keine Referenz mehr
-    // auf ihn lebt: die Closures oben haben eigene Kopien (`#[strong]`).
+    // `store` is moved here. That works because no reference to it is alive any
+    // more: the closures above have their own copies (`#[strong]`).
     PhotoPanel {
         widget: view,
         store,
@@ -263,15 +261,15 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     }
 }
 
-/// Standard-Root: der "Bilder"-Ordner des Benutzers. `user_special_dir` fragt
-/// das System und kennt deshalb auch die lokalisierten Namen ("Bilder",
-/// "Pictures", …). Ohne Ergebnis nehmen wir das Home-Verzeichnis.
+/// Default root: the user's "Pictures" folder. `user_special_dir` asks the system
+/// and therefore also knows localized names. Without a result we take the home
+/// directory.
 fn default_root() -> PathBuf {
     glib::user_special_dir(glib::UserDirectory::Pictures).unwrap_or_else(glib::home_dir)
 }
 
-/// Öffnet den Dialog für einen neuen Root, setzt den Baum neu auf und lädt
-/// den Root selbst als Ordner.
+/// Opens the dialog for a new root, rebuilds the tree and loads the root itself
+/// as a folder.
 fn choose_root(
     button: &gtk::Button,
     root_path: &Rc<RefCell<PathBuf>>,
@@ -279,47 +277,45 @@ fn choose_root(
     root_row_label: &gtk::Label,
     open_folder: &Rc<dyn Fn(&Path)>,
 ) {
-    // Das Fenster, in dem der Button sitzt (als Eltern für den Dialog).
-    // `root()` liefert ein `Option<Root>`; `and_downcast` wandelt in den
-    // gewünschten Typ um, falls er passt. Das ist ein `instanceof` plus Cast.
+    // The window the button sits in (the parent of the dialog). `root()` returns an
+    // `Option<Root>`; `and_downcast` converts to the wanted type if it fits.
     let parent = button.root().and_downcast::<gtk::Window>();
 
     let dialog = gtk::FileDialog::builder()
-        .title("Root-Ordner wählen")
+        .title(tr("Choose root folder"))
         .initial_folder(&gio::File::for_path(&*root_path.borrow()))
         .build();
 
-    // Der Dialog ruft uns später auf (asynchron), deshalb `move` und eigene
-    // Kopien: der Closure überlebt diese Funktion. `Rc::clone` kopiert nur den
-    // Zähler, nicht den Inhalt.
+    // The dialog calls us later (asynchronously), hence `move` and own copies: the
+    // closure outlives this function. `Rc::clone` only copies the counter, not the
+    // contents.
     let root_path = Rc::clone(root_path);
     let tree_view = tree_view.clone();
     let root_row_label = root_row_label.clone();
     let open_folder = Rc::clone(open_folder);
 
     dialog.select_folder(parent.as_ref(), gio::Cancellable::NONE, move |result| {
-        // `Err` heißt meistens: Benutzer hat abgebrochen. Dann nichts tun.
+        // `Err` usually means the user cancelled. Do nothing then.
         let Ok(folder) = result else { return };
         let Some(path) = folder.path() else { return };
 
         set_root(&tree_view, &root_row_label, &path);
         open_folder(&path);
-        *root_path.borrow_mut() = path; // `*`: den Inhalt der RefCell ersetzen
+        *root_path.borrow_mut() = path; // `*`: replace the contents of the RefCell
     });
 }
 
-/// Baut den Unterordner-Baum für einen neuen Root und hängt ihn ans ListView.
+/// Builds the subfolder tree for a new root and attaches it to the ListView.
 fn set_root(tree_view: &gtk::ListView, root_row_label: &gtk::Label, root: &Path) {
     let root_file = gio::File::for_path(root);
 
-    // TreeListModel: macht aus einer flachen Liste einen aufklappbaren Baum.
-    // Der Closure bekommt einen Eintrag und liefert dessen Kinder zurück, aber
-    // erst beim Aufklappen (lazy). Deshalb ist es auch bei Tausenden Ordnern
-    // schnell.
+    // TreeListModel turns a flat list into an expandable tree. The closure receives
+    // an entry and returns its children, but only when it is expanded (lazy). That
+    // is why it stays fast even with thousands of folders.
     let tree = gtk::TreeListModel::new(
         directory_model(&root_file),
-        false, // passthrough: nein, wir wollen die TreeListRows sehen
-        false, // autoexpand: nein
+        false, // passthrough: no, we want to see the TreeListRows
+        false, // autoexpand: no
         |item| {
             let info = item.downcast_ref::<gio::FileInfo>()?;
             let file = info
@@ -329,7 +325,7 @@ fn set_root(tree_view: &gtk::ListView, root_row_label: &gtk::Label, root: &Path)
         },
     );
 
-    // NoSelection: nichts bleibt markiert, ein Klick löst nur "activate" aus.
+    // NoSelection: nothing stays highlighted, a click only triggers "activate".
     tree_view.set_model(Some(&gtk::NoSelection::new(Some(tree))));
 
     let name = root
@@ -339,10 +335,10 @@ fn set_root(tree_view: &gtk::ListView, root_row_label: &gtk::Label, root: &Path)
     root_row_label.set_text(&name);
 }
 
-/// Die Unterordner eines Ordners als Listenmodell: sortiert, ohne versteckte
-/// Ordner und ohne Dateien. Der Aufbau ist eine Pipeline aus drei Modellen,
-/// jedes schaut auf das vorherige:
-///   DirectoryList (lädt asynchron) -> Filter -> Sortierung
+/// The subfolders of a folder as a list model: sorted, without hidden folders and
+/// without files. It is a pipeline of three models, each looking at the previous
+/// one:
+///   DirectoryList (loads asynchronously) -> filter -> sorting
 fn directory_model(dir: &gio::File) -> gio::ListModel {
     let list = gtk::DirectoryList::new(
         Some("standard::name,standard::display-name,standard::type,standard::is-hidden"),
@@ -367,29 +363,29 @@ fn directory_model(dir: &gio::File) -> gio::ListModel {
     gtk::SortListModel::new(Some(filtered), Some(by_name)).upcast()
 }
 
-/// Aus einem Klick (Position in der Liste) wird die angeklickte Zeile des Baums.
+/// Turns a click (position in the list) into the clicked row of the tree.
 fn row_at(view: &gtk::ListView, position: u32) -> Option<gtk::TreeListRow> {
-    // Jeder Schritt kann fehlschlagen, `?` bricht dann mit `None` ab.
+    // Every step can fail; `?` then returns `None`.
     view.model()?
         .item(position)
         .and_downcast::<gtk::TreeListRow>()
 }
 
-/// Der Ordner hinter einer Zeile des Baums.
+/// The folder behind a row of the tree.
 fn file_of(row: &gtk::TreeListRow) -> Option<gio::File> {
     let info = row.item().and_downcast::<gio::FileInfo>()?;
     info.attribute_object("standard::file")
         .and_downcast::<gio::File>()
 }
 
-/// Wie eine Zeile im Baum aussieht: Aufklapp-Pfeil plus Ordnername.
+/// What a row in the tree looks like: expander arrow plus folder name.
 fn folder_row_factory() -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
 
     factory.connect_setup(|_, item| {
         let item = item
             .downcast_ref::<gtk::ListItem>()
-            .expect("Eintrag ist ein ListItem");
+            .expect("entry is a ListItem");
         let label = gtk::Label::builder()
             .xalign(0.0)
             .ellipsize(pango::EllipsizeMode::End)
@@ -402,14 +398,14 @@ fn folder_row_factory() -> gtk::SignalListItemFactory {
     factory.connect_bind(|_, item| {
         let item = item
             .downcast_ref::<gtk::ListItem>()
-            .expect("Eintrag ist ein ListItem");
+            .expect("entry is a ListItem");
         let Some(row) = item.item().and_downcast::<gtk::TreeListRow>() else {
             return;
         };
         let Some(expander) = item.child().and_downcast::<gtk::TreeExpander>() else {
             return;
         };
-        // Der Expander kümmert sich selbst um Einrückung und Pfeil.
+        // The expander takes care of indentation and arrow itself.
         expander.set_list_row(Some(&row));
 
         let name = row
@@ -425,22 +421,21 @@ fn folder_row_factory() -> gtk::SignalListItemFactory {
     factory
 }
 
-/// So viele Dateien werden pro Häppchen im Hintergrund gelesen. Nach jedem
-/// Häppchen erscheinen die Fotos im Panel und der Zähler läuft hoch.
+/// This many files are read per chunk in the background. After every chunk the
+/// photos appear in the panel and the counter goes up.
 const LOAD_CHUNK: usize = 40;
 
-/// Lädt den Ordner im Hintergrund, ohne die Oberfläche anzuhalten.
+/// Loads the folder in the background without blocking the UI.
 ///
-/// Die Arbeit ist aufgeteilt:
-///   - Dateien lesen und EXIF auswerten laufen in Threads (`spawn_blocking`).
-///     `Photo` ist ein einfaches Datenobjekt und darf deshalb zwischen Threads
-///     wandern (das Merkmal dafür heißt `Send`; Java kennt nichts Vergleichbares,
-///     dort entscheidet man selbst, ob etwas thread-sicher ist).
-///   - `PhotoObject` ist ein GObject und darf NUR im UI-Thread angefasst werden.
-///     Es wird deshalb erst hier im UI-Thread aus dem `Photo` gebaut.
-/// `spawn_future_local` führt den `async`-Block im UI-Thread aus. An jedem
-/// `.await` gibt er die Kontrolle ab (die Oberfläche läuft weiter) und macht
-/// weiter, sobald das Ergebnis da ist. Wie `CompletableFuture`, nur lesbarer.
+/// The work is split:
+///   - Reading files and parsing EXIF happens in threads (`spawn_blocking`).
+///     `Photo` is a plain data object and may therefore move between threads
+///     (the trait for that is called `Send`).
+///   - `PhotoObject` is a GObject and may ONLY be touched in the UI thread. It
+///     is therefore built from the `Photo` here in the UI thread.
+/// `spawn_future_local` runs the `async` block in the UI thread. At every
+/// `.await` it yields control (the UI keeps running) and continues once the
+/// result is there.
 fn load_folder(
     path: &Path,
     store: &gio::ListStore,
@@ -449,9 +444,9 @@ fn load_folder(
     generation: &Rc<Cell<u32>>,
     panel: usize,
 ) {
-    // Wählt man während des Ladens einen anderen Ordner, soll der alte Ladevorgang
-    // aufhören. Jeder Vorgang bekommt eine Nummer und prüft nach jedem `.await`,
-    // ob er noch der aktuelle ist.
+    // If another folder is chosen while loading, the old load should stop. Every
+    // load gets a number and checks after each `.await` whether it is still the
+    // current one.
     let my_generation = generation.get() + 1;
     generation.set(my_generation);
 
@@ -462,7 +457,7 @@ fn load_folder(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
     );
-    count_label.set_text("Lese Ordner…");
+    count_label.set_text(&tr("Reading folder…"));
 
     let path = path.to_path_buf();
     glib::spawn_future_local(clone!(
@@ -473,17 +468,17 @@ fn load_folder(
         #[strong]
         generation,
         async move {
-            // Ergebnis von `spawn_blocking`: `Result<T, Panic>`. Der äußere Fehler
-            // heißt, dass der Thread abgestürzt ist, der innere ist unser eigener.
+            // Result of `spawn_blocking`: `Result<T, Panic>`. The outer error means the
+            // thread crashed, the inner one is our own.
             let listing = gio::spawn_blocking(move || photo::find_jpegs(&path)).await;
             let files = match listing {
                 Ok(Ok(files)) => files,
                 Ok(Err(e)) => {
-                    count_label.set_text(&format!("Fehler: {e}"));
+                    count_label.set_text(&tr_f("Error: {error}", &[("error", &e.to_string())]));
                     return;
                 }
                 Err(_) => {
-                    count_label.set_text("Fehler beim Lesen des Ordners");
+                    count_label.set_text(&tr("Error reading the folder"));
                     return;
                 }
             };
@@ -501,7 +496,7 @@ fn load_folder(
                 })
                 .await
                 else {
-                    count_label.set_text("Fehler beim Lesen der Fotos");
+                    count_label.set_text(&tr("Error reading the photos"));
                     return;
                 };
                 if generation.get() != my_generation {
@@ -519,26 +514,33 @@ fn load_folder(
                     })
                     .collect();
 
-                // Hinten anfügen. (`store.extend()` ginge nicht: der
-                // `Extend`-Trait will `&mut self`, wir haben nur `&store`.)
+                // Append at the end. (`store.extend()` would not work: the `Extend` trait wants
+                // `&mut self`, we only have `&store`.)
                 store.splice(store.n_items(), 0, &objects);
 
                 if loaded < total {
-                    count_label.set_text(&format!("Lade {loaded} von {total}…"));
+                    count_label.set_text(&tr_f(
+                        "Loading {loaded} of {total}…",
+                        &[("loaded", &loaded.to_string()), ("total", &total.to_string())],
+                    ));
                 }
             }
-            count_label.set_text(&format!("{total} Fotos, {with_gps} mit GPS"));
+            count_label.set_text(&ntr_f(
+                "{total} photo, {with_gps} with GPS",
+                "{total} photos, {with_gps} with GPS",
+                total as u32,
+                &[("total", &total.to_string()), ("with_gps", &with_gps.to_string())],
+            ));
         }
     ));
 }
 
-/// Die Factory sagt dem GridView, wie ein Eintrag aussieht und wie er mit
-/// Daten gefüllt wird. Das GridView erzeugt nur so viele Zellen, wie sichtbar
-/// sind, und recycelt sie beim Scrollen (wie ein RecyclerView auf Android).
-/// Deshalb gibt es drei Phasen:
-///   setup  = Zelle EINMAL bauen
-///   bind   = Zelle mit den Daten eines Fotos füllen (passiert oft)
-///   unbind = aufräumen, bevor die Zelle ein anderes Foto bekommt
+/// The factory tells the GridView what an entry looks like and how it is filled
+/// with data. The GridView only creates as many cells as are visible and recycles
+/// them while scrolling. Hence three phases:
+///   setup  = build a cell ONCE
+///   bind   = fill the cell with the data of a photo (happens often)
+///   unbind = clean up before the cell gets another photo
 fn thumbnail_factory(
     zoom: &gtk::Adjustment,
     clicked: &Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>>,
@@ -551,7 +553,7 @@ fn thumbnail_factory(
     factory.connect_setup(move |_, item| {
         let item = item
             .downcast_ref::<gtk::ListItem>()
-            .expect("Eintrag ist ein ListItem");
+            .expect("entry is a ListItem");
 
         let picture = gtk::Picture::builder()
             .content_fit(gtk::ContentFit::Cover)
@@ -572,15 +574,15 @@ fn thumbnail_factory(
             .margin_end(6)
             .build();
 
-        // Blaues Symbol oben rechts im Bild: "dieses Foto hat GPS-Daten".
-        // Fotos ohne Symbol brauchen noch welche. Overlay = Widgets übereinander (wie im Marker auf der Karte).
+        // Blue symbol at the top right of the picture: "this photo has GPS data".
+        // Photos without it still need some. Overlay = widgets on top of each other.
         let badge = gtk::Image::from_icon_name("mark-location-symbolic");
         badge.set_pixel_size(16);
         badge.set_halign(gtk::Align::End);
         badge.set_valign(gtk::Align::Start);
         badge.set_margin_top(4);
         badge.set_margin_end(4);
-        badge.set_tooltip_text(Some("Hat GPS-Daten"));
+        badge.set_tooltip_text(Some(&tr("Has GPS data")));
         badge.add_css_class("gps-present");
         let overlay = gtk::Overlay::builder().child(&picture).build();
         overlay.add_overlay(&badge);
@@ -588,8 +590,8 @@ fn thumbnail_factory(
         cell.append(&overlay);
         cell.append(&label);
 
-        // Zoom -> Größe des Bildes. Der Zoom ist ein f64, die Größe ein i32;
-        // `transform_to` rechnet dazwischen um.
+        // Zoom -> size of the picture. The zoom is an f64, the size an i32;
+        // `transform_to` converts between them.
         for property in ["width-request", "height-request"] {
             zoom.bind_property("value", &picture, property)
                 .transform_to(|_, value: f64| Some(value as i32))
@@ -597,10 +599,10 @@ fn thumbnail_factory(
                 .build();
         }
 
-        // Ein Klick meldet das Foto der Zelle an die Karte. Die Geste "verbraucht"
-        // das Ereignis nicht, die Auswahl funktioniert also wie vorher. Die Zelle
-        // hält sie, deshalb nur eine schwache Referenz auf das ListItem (sonst
-        // ein Zyklus: Item -> Zelle -> Geste -> Item).
+        // A click reports the cell's photo to the map. The gesture does not claim the
+        // event, so selection works as before. The cell holds the gesture, hence only a
+        // weak reference to the ListItem (otherwise a cycle: item -> cell -> gesture ->
+        // item).
         let click = gtk::GestureClick::new();
         click.connect_pressed(clone!(
             #[weak]
@@ -614,8 +616,8 @@ fn thumbnail_factory(
                 let Some(photo) = item.item().and_downcast::<PhotoObject>() else {
                     return;
                 };
-                // Funktion kopieren und erst danach aufrufen, damit die RefCell
-                // nicht gesperrt ist, während fremder Code läuft.
+                // Copy the function first and call it afterwards, so that the RefCell is not
+                // locked while foreign code runs.
                 let callback = clicked.borrow().clone();
                 if let Some(callback) = callback {
                     callback(&photo);
@@ -626,10 +628,10 @@ fn thumbnail_factory(
 
         item.set_child(Some(&cell));
 
-        // Das Symbol hängt direkt an der Property `has-gps` des angezeigten
-        // Fotos. Der Ausdruck "item -> has-gps" folgt von selbst, wenn die Zelle
-        // ein anderes Foto bekommt, und wenn sich die Property ändert (nach dem
-        // Schreiben der Koordinaten). Kein Auf- und Abmelden nötig.
+        // The symbol is bound directly to the `has-gps` property of the displayed photo.
+        // The expression "item -> has-gps" follows automatically when the cell gets
+        // another photo and when the property changes (after writing coordinates). No
+        // connecting and disconnecting needed.
         item.property_expression("item")
             .chain_property::<PhotoObject>("has-gps")
             .bind(&badge, "visible", Some(item));
@@ -638,7 +640,7 @@ fn thumbnail_factory(
     factory.connect_bind(|_, item| {
         let item = item
             .downcast_ref::<gtk::ListItem>()
-            .expect("Eintrag ist ein ListItem");
+            .expect("entry is a ListItem");
         let Some(photo_object) = item.item().and_downcast::<PhotoObject>() else {
             return;
         };
@@ -649,14 +651,14 @@ fn thumbnail_factory(
         let photo = photo_object.photo();
         label.set_text(&photo.file_name());
 
-        // Bis das Thumbnail da ist, bleibt die Zelle leer (die Zelle kann noch
-        // das Bild eines früheren Fotos tragen).
+        // Until the thumbnail is there the cell stays empty (it may still carry the
+        // picture of an earlier photo).
         picture.set_paintable(None::<&gdk::Paintable>);
 
-        // Das Dekodieren läuft im Hintergrund. Bis es fertig ist, kann der Benutzer
-        // weitergescrollt haben, und die Zelle zeigt längst ein anderes Foto
-        // (GridView recycelt Zellen). Darum prüft der Callback, ob die Zelle noch
-        // zu diesem Foto gehört. Zellen und Bild hält er nur schwach fest.
+        // Decoding runs in the background. By the time it is done the user may have
+        // scrolled on and the cell shows another photo (GridView recycles cells). So the
+        // callback checks whether the cell still belongs to this photo. It holds cell and
+        // picture only weakly.
         let weak_item = ObjectExt::downgrade(item);
         let weak_picture = ObjectExt::downgrade(&picture);
         let expected = photo_object.clone();
@@ -673,9 +675,9 @@ fn thumbnail_factory(
     factory.connect_unbind(|_, item| {
         let item = item
             .downcast_ref::<gtk::ListItem>()
-            .expect("Eintrag ist ein ListItem");
+            .expect("entry is a ListItem");
         if let Some((picture, _, _)) = cell_widgets(item) {
-            // Altes Bild entfernen, sonst blitzt es beim Recyceln kurz auf.
+            // Remove the old picture, otherwise it flashes briefly when recycled.
             picture.set_paintable(None::<&gdk::Paintable>);
         }
     });
@@ -683,18 +685,18 @@ fn thumbnail_factory(
     factory
 }
 
-/// Holt Bild, Label und GPS-Symbol aus der Zelle, die in `setup` gebaut wurde.
+/// Fetches picture, label and GPS symbol from the cell built in `setup`.
 fn cell_widgets(item: &gtk::ListItem) -> Option<(gtk::Picture, gtk::Label, gtk::Image)> {
     let cell = item.child().and_downcast::<gtk::Box>()?;
     let overlay = cell.first_child().and_downcast::<gtk::Overlay>()?;
     let picture = overlay.child().and_downcast::<gtk::Picture>()?;
-    // Ein Overlay hat zuerst das Hauptkind, danach die aufgelegten Widgets.
+    // An Overlay has its main child first, then the widgets laid on top.
     let badge = overlay.last_child().and_downcast::<gtk::Image>()?;
     let label = overlay.next_sibling().and_downcast::<gtk::Label>()?;
     Some((picture, label, badge))
 }
 
-/// Aussehen des GPS-Symbols (CSS, siehe auch `map_view::MARKER_CSS`).
+/// Look of the GPS symbol (CSS, see also `map_view::MARKER_CSS`).
 fn install_panel_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(

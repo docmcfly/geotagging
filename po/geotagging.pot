@@ -1,0 +1,147 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the geotagging package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: geotagging\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-27 12:40+0100\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: src/apply_dialog.rs:32
+msgid "This photo will receive the position. The file will be modified."
+msgid_plural "These {n} photos will receive the position. The files will be modified."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/apply_dialog.rs:39
+msgid "Apply coordinates?"
+msgstr ""
+
+#: src/apply_dialog.rs:45
+msgid "Apply"
+msgstr ""
+
+#: src/apply_dialog.rs:45
+msgid "Cancel"
+msgstr ""
+
+#: src/apply_dialog.rs:58
+msgid "Date unknown"
+msgstr ""
+
+#: src/group_dialog.rs:68
+msgid "Photos at this location ({n})"
+msgstr ""
+
+#: src/main.rs:140
+msgid "No photos without GPS selected"
+msgstr ""
+
+#: src/main.rs:143
+msgid "{n} photo without GPS selected"
+msgid_plural "{n} photos without GPS selected"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/main.rs:219 src/preferences.rs:16
+msgid "Preferences"
+msgstr ""
+
+#: src/main.rs:294
+msgid "Not all photos could be written"
+msgstr ""
+
+#: src/main.rs:297
+msgid "OK"
+msgstr ""
+
+#: src/map_view.rs:306
+msgid "{n} photos"
+msgstr ""
+
+#: src/map_view.rs:597
+msgid "Apply coordinates…"
+msgstr ""
+
+#: src/map_view.rs:600
+msgid "Apply coordinates… ({n} photo)"
+msgid_plural "Apply coordinates… ({n} photos)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/map_view.rs:612
+msgid "Show group photos…"
+msgstr ""
+
+#: src/photo_panel.rs:75
+msgid "Choose root folder…"
+msgstr ""
+
+#: src/photo_panel.rs:79
+msgid "Choose folder"
+msgstr ""
+
+#: src/photo_panel.rs:285
+msgid "Choose root folder"
+msgstr ""
+
+#: src/photo_panel.rs:460
+msgid "Reading folder…"
+msgstr ""
+
+#: src/photo_panel.rs:477
+msgid "Error: {error}"
+msgstr ""
+
+#: src/photo_panel.rs:481
+msgid "Error reading the folder"
+msgstr ""
+
+#: src/photo_panel.rs:499
+msgid "Error reading the photos"
+msgstr ""
+
+#: src/photo_panel.rs:523
+msgid "Loading {loaded} of {total}…"
+msgstr ""
+
+#: src/photo_panel.rs:529
+msgid "{total} photo, {with_gps} with GPS"
+msgid_plural "{total} photos, {with_gps} with GPS"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/photo_panel.rs:585
+msgid "Has GPS data"
+msgstr ""
+
+#: src/preferences.rs:19
+msgid "Appearance"
+msgstr ""
+
+#: src/preferences.rs:24
+msgid "Panel colors"
+msgstr ""
+
+#: src/preferences.rs:26
+msgid "Photos on the map get a frame in the color of the panel they come from."
+msgstr ""
+
+#: src/preferences.rs:29
+msgid "Left panel"
+msgstr ""
+
+#: src/preferences.rs:29
+msgid "Right panel"
+msgstr ""

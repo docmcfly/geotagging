@@ -1,12 +1,16 @@
-//! Der Bestätigungsdialog vor dem Schreiben von GPS-Daten.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
+//! The confirmation dialog shown before GPS data is written.
 
 use adw::prelude::*;
 use gtk::glib;
 
+use crate::i18n::{ntr_f, tr};
 use crate::photo_object::PhotoObject;
 use crate::thumbnails;
 
-/// Koordinate lesbar, mit Himmelsrichtung statt Vorzeichen:
+/// Readable coordinate with compass directions instead of signs:
 /// `52.394800° N, 9.634600° E`.
 pub fn format_coordinate(lat: f64, lon: f64) -> String {
     let ns = if lat >= 0.0 { 'N' } else { 'S' };
@@ -14,9 +18,8 @@ pub fn format_coordinate(lat: f64, lon: f64) -> String {
     format!("{:.6}° {ns}, {:.6}° {ew}", lat.abs(), lon.abs())
 }
 
-/// Fragt nach, ob die Koordinate wirklich auf die Fotos übernommen werden soll.
-/// Nur bei "Übernehmen" wird `on_confirm` aufgerufen; Abbrechen, Escape oder
-/// Schließen tun nichts.
+/// Asks whether the coordinate should really be applied to the photos.
+/// `on_confirm` is only called on "Apply"; Cancel, Escape or closing do nothing.
 pub fn confirm(
     parent: &impl IsA<gtk::Widget>,
     targets: Vec<PhotoObject>,
@@ -25,22 +28,24 @@ pub fn confirm(
     on_confirm: impl Fn(&[PhotoObject], f64, f64) + 'static,
 ) {
     let count = targets.len();
-    let body = match count {
-        1 => "Dieses Foto erhält die Position. Die Datei wird verändert.".to_string(),
-        n => format!("Diese {n} Fotos erhalten die Position. Die Dateien werden verändert."),
-    };
+    let body = ntr_f(
+        "This photo will receive the position. The file will be modified.",
+        "These {n} photos will receive the position. The files will be modified.",
+        count as u32,
+        &[("n", &count.to_string())],
+    );
 
     let dialog = adw::AlertDialog::builder()
-        .heading(format!("Koordinaten übernehmen?\n{}", format_coordinate(lat, lon)))
+        .heading(format!("{}\n{}", tr("Apply coordinates?"), format_coordinate(lat, lon)))
         .body(body)
         .close_response("cancel")
-        // Vorbelegt ist das Sichere: Enter bricht ab.
+        // The safe choice is preselected: Enter cancels.
         .default_response("cancel")
         .build();
-    dialog.add_responses(&[("cancel", "Abbrechen"), ("apply", "Übernehmen")]);
+    dialog.add_responses(&[("cancel", &tr("Cancel")), ("apply", &tr("Apply"))]);
     dialog.set_response_appearance("apply", adw::ResponseAppearance::Suggested);
 
-    // Liste der betroffenen Fotos, scrollbar bei vielen.
+    // List of the affected photos, scrollable when there are many.
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
@@ -50,10 +55,10 @@ pub fn confirm(
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&photo.file_name()))
             .subtitle(glib::markup_escape_text(
-                photo.taken.as_deref().unwrap_or("Aufnahmedatum unbekannt"),
+                &photo.taken.clone().unwrap_or_else(|| tr("Date unknown")),
             ))
             .build();
-        // Thumbnail kommt im Hintergrund nach (bei vielen Fotos).
+        // The thumbnail arrives in the background (matters with many photos).
         let image = gtk::Image::builder().pixel_size(48).build();
         row.add_prefix(&image);
         let weak_image = ObjectExt::downgrade(&image);

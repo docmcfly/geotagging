@@ -1,5 +1,8 @@
-//! Wo soll die Karte beim Start stehen? Erst über GeoClue (der echte Standort,
-//! falls das System ihn herausgibt), sonst über die Zeitzone.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
+//! Where should the map be at startup? First via GeoClue (the real location, if
+//! the system hands it out), otherwise via the time zone.
 
 use std::path::Path;
 use std::time::Duration;
@@ -7,20 +10,20 @@ use std::time::Duration;
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
-/// Die Kennung, unter der wir uns bei GeoClue melden.
+/// The identifier under which we register with GeoClue.
 const DESKTOP_ID: &str = "net.cylancer.Geotagging";
 
-/// Zoomstufe, bei der ein Fenster von `width_px` Pixeln etwa `span_km`
-/// Kilometer breit ist (auf Höhe der Breite `lat`).
+/// Zoom level at which a window of `width_px` pixels is about `span_km`
+/// kilometers wide (at latitude `lat`).
 pub fn zoom_for_span(lat: f64, width_px: f64, span_km: f64) -> f64 {
     const EARTH_CIRCUMFERENCE_M: f64 = 40_075_016.686;
     (EARTH_CIRCUMFERENCE_M * lat.to_radians().cos() * width_px / (256.0 * span_km * 1000.0)).log2()
 }
 
-/// Liest eine Koordinate im Format der Zeitzonentabelle (ISO 6709):
-/// `+5230+01322` oder `+523045+0132210` (Grad, Minuten, optional Sekunden).
+/// Reads a coordinate in the format of the time zone table (ISO 6709):
+/// `+5230+01322` or `+523045+0132210` (degrees, minutes, optionally seconds).
 fn parse_iso6709(text: &str) -> Option<(f64, f64)> {
-    // Der zweite Vorzeichen-Buchstabe trennt Breite und Länge.
+    // The second sign character separates latitude and longitude.
     let split = text.char_indices().skip(1).find(|(_, c)| matches!(c, '+' | '-'))?.0;
     let (lat, lon) = text.split_at(split);
 
@@ -41,8 +44,8 @@ fn parse_iso6709(text: &str) -> Option<(f64, f64)> {
     Some((part(lat, 2)?, part(lon, 3)?))
 }
 
-/// Sucht die Zeitzone (z. B. `Europe/Berlin`) in einer `zone.tab` und gibt
-/// ihre Koordinate zurück. Die Spalten sind durch Tabs getrennt.
+/// Looks up the time zone (e.g. `Europe/Berlin`) in a `zone.tab` and returns its
+/// coordinate. The columns are separated by tabs.
 fn lookup_in_tab(tab: &str, zone: &str) -> Option<(f64, f64)> {
     tab.lines()
         .filter(|line| !line.starts_with('#'))
@@ -53,9 +56,9 @@ fn lookup_in_tab(tab: &str, zone: &str) -> Option<(f64, f64)> {
         })
 }
 
-/// Die Zeitzone des Rechners, soweit sie sich bestimmen lässt.
+/// The time zone of this computer, as far as it can be determined.
 fn timezone_id() -> Option<String> {
-    // Auf Linux ist /etc/localtime meist ein Link nach .../zoneinfo/Europe/Berlin.
+    // On Linux /etc/localtime is usually a link to .../zoneinfo/Europe/Berlin.
     if let Ok(target) = std::fs::read_link("/etc/localtime") {
         let target = target.to_string_lossy().into_owned();
         if let Some((_, zone)) = target.split_once("zoneinfo/") {
@@ -70,8 +73,8 @@ fn timezone_id() -> Option<String> {
         .map(|s| s.trim().to_string())
 }
 
-/// Ungefähre Position anhand der Zeitzone. Ist sie nicht bestimmbar, schätzen
-/// wir aus dem Abstand zur UTC-Zeit den Längengrad (15° je Stunde).
+/// Approximate position based on the time zone. If it cannot be determined, the
+/// longitude is estimated from the offset to UTC (15° per hour).
 pub fn timezone_position() -> (f64, f64) {
     if let Some(zone) = timezone_id() {
         for table in ["zone.tab", "zone1970.tab"] {
@@ -90,8 +93,8 @@ pub fn timezone_position() -> (f64, f64) {
     (45.0, offset_hours * 15.0)
 }
 
-/// Fragt GeoClue (den Ortungsdienst des Systems) nach dem Standort. `None`,
-/// wenn der Dienst fehlt, die Ortung abgelehnt wird oder zu lange dauert.
+/// Asks GeoClue (the system's location service) for the location. `None` if the
+/// service is missing, the request is denied or takes too long.
 pub async fn current_location() -> Option<(f64, f64)> {
     const SERVICE: &str = "org.freedesktop.GeoClue2";
     let proxy = |path: String, interface: &'static str| async move {
@@ -118,7 +121,7 @@ pub async fn current_location() -> Option<(f64, f64)> {
     let client_path = client_path.str()?.to_string();
     let client = proxy(client_path, "org.freedesktop.GeoClue2.Client").await?;
 
-    // Dem Dienst sagen, wer wir sind und wie genau es sein soll (4 = Stadt).
+    // Tell the service who we are and how precise it should be (4 = city).
     for (name, value) in [
         ("DesktopId", DESKTOP_ID.to_variant()),
         ("RequestedAccuracyLevel", 4u32.to_variant()),
@@ -128,8 +131,8 @@ pub async fn current_location() -> Option<(f64, f64)> {
     }
     call(client.clone(), "Start", None).await?;
 
-    // Der Standort kommt, sobald der Dienst ihn hat: etwas warten und die
-    // zwischengespeicherte Eigenschaft `Location` beobachten.
+    // The location arrives as soon as the service has it: wait a little and watch
+    // the cached `Location` property.
     let mut result = None;
     for _ in 0..16 {
         glib::timeout_future(Duration::from_millis(500)).await;
@@ -162,21 +165,21 @@ mod tests {
         assert!(lat < 0.0 && lon > 0.0);
         let (lat, _) = parse_iso6709("+523045+0132210").unwrap();
         assert!((lat - 52.5125).abs() < 1e-4);
-        assert_eq!(parse_iso6709("unsinn"), None);
+        assert_eq!(parse_iso6709("nonsense"), None);
     }
 
     #[test]
     fn zone_is_found_in_the_table() {
         let tab = "# Kommentar\nDE\t+5230+01322\tEurope/Berlin\tmost of Germany\nFR\t+4852+00220\tEurope/Paris\n";
         assert!(lookup_in_tab(tab, "Europe/Paris").is_some());
-        assert_eq!(lookup_in_tab(tab, "Europe/Nirgendwo"), None);
+        assert_eq!(lookup_in_tab(tab, "Europe/Nowhere"), None);
     }
 
     #[test]
     fn zoom_matches_span() {
-        // Am Äquator: 256 px bei Stufe 0 sind der ganze Erdumfang.
+        // At the equator 256 px at level 0 are the whole circumference of the earth.
         assert!((zoom_for_span(0.0, 256.0, 40_075.016686) - 0.0).abs() < 1e-9);
-        // Doppelte Breite des Ausschnitts = eine Stufe weniger.
+        // Twice the width of the view = one level less.
         let a = zoom_for_span(52.0, 900.0, 100.0);
         let b = zoom_for_span(52.0, 900.0, 200.0);
         assert!((a - b - 1.0).abs() < 1e-9);

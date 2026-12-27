@@ -1,59 +1,59 @@
-//! Fotos nach Abstand zu Gruppen zusammenfassen.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
+//! Grouping photos by distance.
 //!
-//! Reiner Rust-Code ohne GTK. Deshalb lässt er sich mit `cargo test` prüfen.
-//! (`//!` ist ein Doc-Kommentar für das ganze Modul, `///` einer für das
-//! Item darunter. Beide landen in `cargo doc`.)
+//! Pure Rust code without GTK, so it can be checked with `cargo test`.
 //!
-//! Verfahren: "Leader-Clustering" mit räumlichem Index.
-//!   - Das erste Foto einer Gruppe ist ihr "Leader" (Anführer).
-//!   - Ein weiteres Foto kommt in die NÄCHSTE Gruppe, deren Leader höchstens
-//!     `radius_m` Meter entfernt ist. Gibt es keine, beginnt es eine neue.
-//!   - Damit nicht jedes Foto gegen alle Leader geprüft werden muss, liegen
-//!     die Leader in einem Raster (Zellgröße = Radius). Ein Treffer kann nur
-//!     in der eigenen oder den 8 Nachbarzellen liegen.
-//! Gegenüber "ist einem beliebigen Mitglied nahe genug" entstehen so keine
-//! Ketten: ein Spaziergang mit einem Foto alle 8 m wird nicht zu einer
-//! einzigen Gruppe über Kilometer.
+//! Method: "leader clustering" with a spatial index.
+//!   - The first photo of a group is its "leader".
+//!   - Another photo joins the NEAREST group whose leader is at most `radius_m`
+//!     meters away. If there is none, it starts a new group.
+//!   - So that not every photo has to be compared with all leaders, the leaders
+//!     are kept in a grid (cell size = radius). A hit can only be in the own cell
+//!     or one of the 8 neighbors.
+//! Unlike "close enough to any member" this creates no chains: a walk with a
+//! photo every 8 m does not turn into a single group over kilometers.
 
 use std::collections::HashMap;
 
 const METERS_PER_DEGREE: f64 = 111_320.0;
 
-/// Eine Gruppe von Fotos. Die Fotos selbst stehen nicht drin, nur ihre
-/// Positionen (Indizes) in der Liste, mit der die Funktion aufgerufen wurde.
-/// So bleibt das Modul unabhängig von `Photo` und ohne Kopien.
+/// A group of photos. The photos themselves are not stored, only their positions
+/// (indices) in the list the function was called with. This keeps the module
+/// independent of `Photo` and free of copies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
-    /// Mittelwert der Positionen aller Mitglieder (Breite, Länge).
+    /// Mean position of all members (latitude, longitude).
     pub lat: f64,
     pub lon: f64,
-    /// Indizes in die Eingabeliste, in Eingabereihenfolge.
+    /// Indices into the input list, in input order.
     pub members: Vec<usize>,
 }
 
-/// Teilt Punkte `(Breite, Länge)` in Gruppen mit höchstens `radius_m` Abstand
-/// zum Leader. Die Gruppen sind nach ihrem ersten Mitglied geordnet.
+/// Splits points `(latitude, longitude)` into groups with at most `radius_m`
+/// distance to the leader. The groups are ordered by their first member.
 pub fn group_by_distance(points: &[(f64, f64)], radius_m: f64) -> Vec<Group> {
-    // `assert!` bricht mit Panic ab, wenn die Bedingung falsch ist. Hier ist das
-    // ein Programmierfehler des Aufrufers (kein Radius), kein Laufzeitfehler.
-    assert!(radius_m > 0.0, "radius_m muss positiv sein");
+    // `assert!` panics if the condition is false. Here that is a programming error
+    // of the caller (no radius), not a run-time error.
+    assert!(radius_m > 0.0, "radius_m must be positive");
 
     let mut groups: Vec<Group> = Vec::new();
-    // Parallel zu `groups`: die Leader-Position jeder Gruppe (unverändert).
+    // Parallel to `groups`: the leader position of each group (never changes).
     let mut leaders: Vec<(f64, f64)> = Vec::new();
-    // Raster: Zelle -> Indizes der Gruppen, deren Leader in dieser Zelle liegt.
+    // Grid: cell -> indices of the groups whose leader lies in that cell.
     let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
 
-    // `enumerate()` liefert (Index, Element). Das Muster `&(lat, lon)` packt
-    // das Tupel gleich aus; das `&` kopiert es aus der Referenz heraus.
+    // `enumerate()` yields (index, element). The pattern `&(lat, lon)` unpacks the
+    // tuple right away; the `&` copies it out of the reference.
     for (index, &(lat, lon)) in points.iter().enumerate() {
-        // Die Suche leiht `grid` und `leaders` nur aus und gibt eine Zahl
-        // zurück. Danach ist die Leihe vorbei, und wir dürfen ändern.
+        // The search only borrows `grid` and `leaders` and returns a number. After that
+        // the borrow is over and we may modify.
         match nearest_group(&grid, &leaders, (lat, lon), radius_m) {
             Some(g) => {
                 let group = &mut groups[g];
                 group.members.push(index);
-                // Vorerst Summen; geteilt wird erst am Ende.
+                // Sums for now; they are divided at the end.
                 group.lat += lat;
                 group.lon += lon;
             }
@@ -65,14 +65,13 @@ pub fn group_by_distance(points: &[(f64, f64)], radius_m: f64) -> Vec<Group> {
                     members: vec![index],
                 });
                 leaders.push((lat, lon));
-                // `entry().or_default()`: "Liste zu diesem Schlüssel, oder eine
-                // leere neue anlegen". Java: `computeIfAbsent(key, k -> new ArrayList<>())`.
+                // `entry().or_default()`: "the list for this key, or create a new empty one".
                 grid.entry(cell_of(lat, lon, radius_m)).or_default().push(g);
             }
         }
     }
 
-    // Aus den Summen werden Mittelwerte. `&mut` auf alle Elemente.
+    // Turn the sums into means. `&mut` on all elements.
     for group in &mut groups {
         let n = group.members.len() as f64;
         group.lat /= n;
@@ -82,10 +81,10 @@ pub fn group_by_distance(points: &[(f64, f64)], radius_m: f64) -> Vec<Group> {
     groups
 }
 
-/// Abstand in Metern. Für wenige Meter bis Kilometer genügt Pythagoras auf einer
-/// lokalen Näherung: Breitengrade sind überall etwa gleich lang, Längengrade
-/// werden zu den Polen hin kürzer (Faktor cos der Breite).
-/// (Nicht gedacht für Punkte über die Datumsgrenze hinweg.)
+/// Distance in meters. For a few meters up to kilometers Pythagoras on a local
+/// approximation is enough: degrees of latitude have about the same length
+/// everywhere, degrees of longitude get shorter towards the poles (factor cos of
+/// the latitude). (Not meant for points across the date line.)
 pub fn distance_m(a: (f64, f64), b: (f64, f64)) -> f64 {
     let dy = (a.0 - b.0) * METERS_PER_DEGREE;
     let mean_lat = ((a.0 + b.0) / 2.0).to_radians();
@@ -93,7 +92,7 @@ pub fn distance_m(a: (f64, f64), b: (f64, f64)) -> f64 {
     dx.hypot(dy) // sqrt(dx² + dy²)
 }
 
-/// Die nächste Gruppe, deren Leader höchstens `radius_m` entfernt ist.
+/// The nearest group whose leader is at most `radius_m` away.
 fn nearest_group(
     grid: &HashMap<(i64, i64), Vec<usize>>,
     leaders: &[(f64, f64)],
@@ -102,11 +101,10 @@ fn nearest_group(
 ) -> Option<usize> {
     let (lat, lon) = point;
     let row: i64 = row_of(lat, radius_m);
-    let mut best: Option<(usize, f64)> = None; // (Gruppe, Abstand)
+    let mut best: Option<(usize, f64)> = None; // (group, distance)
 
-    // Drei Zeilen (eigene, darüber, darunter) und in jeder drei Spalten.
-    // Die Spalte rechnen wir je Zeile neu, weil die Zellbreite von der
-    // Breite abhängt (siehe `lon_scale`).
+    // Three rows (own, above, below) with three columns each. The column is computed
+    // per row because the cell width depends on the latitude (see `lon_scale`).
     for r in row - 1..=row + 1 {
         let col = col_of(lon, r, radius_m);
         for c in col - 1..=col + 1 {
@@ -115,8 +113,8 @@ fn nearest_group(
             };
             for &g in candidates {
                 let d = distance_m(leaders[g], point);
-                // `is_none_or`: wahr, wenn noch kein Treffer da ist ODER der
-                // neue besser ist. Bei Gleichstand gewinnt der frühere.
+                // `is_none_or`: true if there is no hit yet OR the new one is better. On a tie
+                // the earlier one wins.
                 if d <= radius_m && best.is_none_or(|(_, best_d)| d < best_d) {
                     best = Some((g, d));
                 }
@@ -127,15 +125,14 @@ fn nearest_group(
     best.map(|(g, _)| g)
 }
 
-/// Position auf der Weltkarte in Pixeln bei einer Zoomstufe (Web-Mercator, so
-/// wie OpenStreetMap-Kacheln aufgebaut sind: 256 Pixel breite Kacheln, bei
-/// Zoom 0 ist die ganze Welt eine Kachel). Gebraucht wird es, um zu wissen,
-/// wie weit zwei Orte auf dem BILDSCHIRM auseinander liegen.
+/// Position on the world map in pixels at a zoom level (Web Mercator, the way
+/// OpenStreetMap tiles are built: tiles 256 pixels wide, at zoom 0 the whole world
+/// is one tile). Needed to know how far apart two places are on the SCREEN.
 ///
-/// Die Rechnung hängt nicht vom Fenster ab. Nur die DIFFERENZ zweier Punkte
-/// zählt, und die ändert sich nur beim Zoomen, nicht beim Verschieben.
+/// The calculation does not depend on the window. Only the DIFFERENCE between two
+/// points matters, and that only changes when zooming, not when panning.
 pub fn web_mercator_px(lat: f64, lon: f64, zoom: f64) -> (f64, f64) {
-    // Mercator ist an den Polen nicht definiert, Karten schneiden bei ~85°.
+    // Mercator is undefined at the poles; maps cut off at about 85°.
     let lat = lat.clamp(-85.0511, 85.0511).to_radians();
     let world = 256.0 * 2f64.powf(zoom);
     let x = (lon + 180.0) / 360.0 * world;
@@ -143,7 +140,7 @@ pub fn web_mercator_px(lat: f64, lon: f64, zoom: f64) -> (f64, f64) {
     (x, y)
 }
 
-/// Die Umkehrung von `web_mercator_px`: aus Weltpixeln wieder `(Breite, Länge)`.
+/// The inverse of `web_mercator_px`: from world pixels back to `(latitude, longitude)`.
 pub fn web_mercator_inverse(x: f64, y: f64, zoom: f64) -> (f64, f64) {
     let world = 256.0 * 2f64.powf(zoom);
     let lon = x / world * 360.0 - 180.0;
@@ -154,24 +151,24 @@ pub fn web_mercator_inverse(x: f64, y: f64, zoom: f64) -> (f64, f64) {
     (lat, lon)
 }
 
-/// Was beim Einpassen der Karte zu beachten ist (alles in Bildschirmpixeln).
+/// What to consider when fitting the map (everything in screen pixels).
 pub struct FitSpec {
-    /// Größe des sichtbaren Kartenfensters.
+    /// Size of the visible map window.
     pub width: f64,
     pub height: f64,
-    /// Freier Rand rundherum.
+    /// Free margin all around.
     pub margin: f64,
-    /// Wie weit ein Marker über seine Koordinate nach rechts und nach unten
-    /// hinausragt. Marker hängen mit der Ecke an der Koordinate, ihr Bild
-    /// liegt rechts darunter. Ohne diese Angabe würden Marker am rechten und
-    /// unteren Rand abgeschnitten.
+    /// How far a marker reaches beyond its coordinate to the right and downwards.
+    /// Markers are anchored with a corner at the coordinate, their image lies to the
+    /// right below it. Without this, markers at the right and bottom edge would be cut
+    /// off.
     pub extra_right: f64,
     pub extra_below: f64,
     pub min_zoom: f64,
     pub max_zoom: f64,
 }
 
-/// Ansicht der Karte: Mittelpunkt und Zoomstufe.
+/// Map view: center and zoom level.
 #[derive(Debug, PartialEq)]
 pub struct View {
     pub lat: f64,
@@ -179,18 +176,19 @@ pub struct View {
     pub zoom: f64,
 }
 
-/// Die größte Zoomstufe, bei der alle Punkte samt Marker ins Fenster passen,
-/// und der Mittelpunkt, der sie mittig zeigt. Ohne Punkte gibt es keine Ansicht.
+/// The largest zoom level at which all points including their markers fit into
+/// the window, and the center that shows them in the middle. Without points there
+/// is no view.
 ///
-/// Es wird in Weltpixeln gerechnet. Bei Zoomstufe `z` ist alles `2^z`-mal so
-/// groß wie bei Stufe 0. Das umgestellt ergibt die Stufe direkt, ohne zu
-/// probieren.
+/// The calculation is done in world pixels. At zoom level `z` everything is `2^z`
+/// times as large as at level 0. Solved for `z` this gives the level directly,
+/// without trial and error.
 pub fn fit_view(points: &[(f64, f64)], spec: &FitSpec) -> Option<View> {
     if points.is_empty() {
         return None;
     }
 
-    // Umrandung der Punkte bei Zoomstufe 0.
+    // Bounding box of the points at zoom level 0.
     let pixels: Vec<(f64, f64)> = points
         .iter()
         .map(|&(lat, lon)| web_mercator_px(lat, lon, 0.0))
@@ -200,13 +198,13 @@ pub fn fit_view(points: &[(f64, f64)], spec: &FitSpec) -> Option<View> {
     let min_y = pixels.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
     let max_y = pixels.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
 
-    // Platz, den die Koordinaten selbst haben dürfen: Fenster minus Rand minus
-    // das, was die Marker über die Koordinaten hinausragen.
+    // Room the coordinates themselves may use: window minus margin minus what the
+    // markers reach beyond the coordinates.
     let room_x = (spec.width - 2.0 * spec.margin - spec.extra_right).max(1.0);
     let room_y = (spec.height - 2.0 * spec.margin - spec.extra_below).max(1.0);
 
-    // Je Achse die Stufe, bei der die Umrandung genau hineinpasst. Ist die
-    // Umrandung 0 breit (alle Punkte gleich), gilt keine Grenze.
+    // For each axis the level at which the box fits exactly. If the box has width 0
+    // (all points equal) there is no limit.
     let fit = |room: f64, extent: f64| {
         if extent > 0.0 {
             (room / extent).log2()
@@ -218,8 +216,8 @@ pub fn fit_view(points: &[(f64, f64)], spec: &FitSpec) -> Option<View> {
         .min(fit(room_y, max_y - min_y))
         .clamp(spec.min_zoom, spec.max_zoom);
 
-    // Mittelpunkt der SICHTBAREN Fläche (Koordinaten plus herausragende
-    // Marker) bei dieser Stufe, zurückgerechnet in Breite und Länge.
+    // Center of the VISIBLE area (coordinates plus the protruding markers) at this
+    // level, converted back to latitude and longitude.
     let scale = 2f64.powf(zoom);
     let center_x = (min_x * scale + max_x * scale + spec.extra_right) / 2.0;
     let center_y = (min_y * scale + max_y * scale + spec.extra_below) / 2.0;
@@ -228,20 +226,20 @@ pub fn fit_view(points: &[(f64, f64)], spec: &FitSpec) -> Option<View> {
     Some(View { lat, lon, zoom })
 }
 
-/// Verteilt `count` Mittelpunkte auf Ringen um den Ursprung (0, 0), alle
-/// mindestens `spacing` voneinander entfernt. Der erste Ring hat den Radius
-/// `spacing`, jeder weitere liegt `spacing` weiter außen. Gibt Versätze in
-/// Pixeln zurück (x nach rechts, y nach unten); der erste Punkt liegt oben.
+/// Distributes `count` centers on rings around the origin (0, 0), all at least
+/// `spacing` apart. The first ring has the radius `spacing`, each further one lies
+/// `spacing` farther out. Returns offsets in pixels (x to the right, y down); the
+/// first point is at the top.
 pub fn fan_layout(count: usize, spacing: f64) -> Vec<(f64, f64)> {
     let mut offsets = Vec::with_capacity(count);
     let mut radius = spacing;
     let mut ring = 0;
     while offsets.len() < count {
-        // So viele Punkte passen mit Abstand `spacing` auf den Umfang.
+        // This many points fit on the circumference with distance `spacing`.
         let capacity = ((2.0 * std::f64::consts::PI * radius / spacing).floor() as usize).max(1);
         let take = capacity.min(count - offsets.len());
-        // Jeder zweite Ring wird um eine halbe Lücke gedreht, damit die Punkte
-        // nicht radial hintereinander stehen.
+        // Every second ring is rotated by half a gap so that the points do not line up
+        // radially.
         let phase = if ring % 2 == 1 { 0.5 } else { 0.0 };
         for i in 0..take {
             let angle = -std::f64::consts::FRAC_PI_2
@@ -254,11 +252,10 @@ pub fn fan_layout(count: usize, spacing: f64) -> Vec<(f64, f64)> {
     offsets
 }
 
-/// Ordnet jedem Punkt einen Platz zu (`result[i]` = Index des Platzes für
-/// Punkt `i`). Punkte und Plätze sind Versätze zum selben Mittelpunkt.
-/// Beide werden nach Winkel sortiert und der Reihe nach zugeordnet, und zwar mit
-/// der Drehung, bei der die Strecken insgesamt am kürzesten sind. So laufen die
-/// Verbindungslinien möglichst nicht übereinander.
+/// Assigns a slot to every point (`result[i]` = index of the slot for point `i`).
+/// Points and slots are offsets from the same center. Both are sorted by angle and
+/// assigned in order, using the rotation with the shortest total distance. That
+/// way the connecting lines cross as little as possible.
 pub fn assign_to_slots(points: &[(f64, f64)], slots: &[(f64, f64)]) -> Vec<usize> {
     assert_eq!(points.len(), slots.len());
     let n = points.len();
@@ -290,17 +287,16 @@ pub fn assign_to_slots(points: &[(f64, f64)], slots: &[(f64, f64)]) -> Vec<usize
     result
 }
 
-/// Dasselbe Leader-Verfahren wie `group_by_distance`, aber für Punkte in einer
-/// Ebene (Pixel). Liefert pro Gruppe die Indizes der Mitglieder.
-/// Wird beim Zoomen benutzt, um sich überlappende Marker zusammenzulegen.
+/// The same leader method as `group_by_distance`, but for points in a plane
+/// (pixels). Returns the member indices of each group. Used when zooming to merge
+/// overlapping markers.
 ///
-/// Gemessen wird der QUADRATISCHE Abstand (der größere von |dx| und |dy|,
-/// "Chebyshev-Abstand") und nicht der Kreisabstand: Marker sind Quadrate, und
-/// zwei gleich große Quadrate überdecken sich genau dann, wenn ihr Abstand in
-/// x UND in y kleiner als die Kantenlänge ist. Der Kreis würde diagonale
-/// Nachbarn zu spät verschmelzen.
+/// It measures the SQUARE distance (the larger of |dx| and |dy|, "Chebyshev
+/// distance") rather than the circular one: markers are squares, and two equal
+/// squares overlap exactly when their distance in x AND in y is smaller than the
+/// edge length. A circle would merge diagonal neighbors too late.
 pub fn cluster_planar(points: &[(f64, f64)], radius: f64) -> Vec<Vec<usize>> {
-    assert!(radius > 0.0, "radius muss positiv sein");
+    assert!(radius > 0.0, "radius must be positive");
 
     let cell_of = |(x, y): (f64, f64)| ((x / radius).floor() as i64, (y / radius).floor() as i64);
 
@@ -341,17 +337,17 @@ pub fn cluster_planar(points: &[(f64, f64)], radius: f64) -> Vec<Vec<usize>> {
     members
 }
 
-// --- Das Raster ---------------------------------------------------------
+// --- The grid -----------------------------------------------------------
 //
-// Zeilen sind überall 1 Radius hoch. Die Spalten dagegen werden von der
-// Breite abhängig gemacht, damit eine Zelle auch bei 70° Nord noch ~Radius
-// Meter breit ist (und nicht schmaler, sonst reichten die 8 Nachbarn nicht).
+// Rows are 1 radius high everywhere. The columns, however, depend on the latitude
+// so that a cell is still about radius meters wide at 70° north (not narrower,
+// otherwise the 8 neighbors would not be enough).
 
 fn row_of(lat: f64, radius_m: f64) -> i64 {
     (lat * METERS_PER_DEGREE / radius_m).floor() as i64
 }
 
-/// Wie viele Zellen auf ein Grad Länge gehen, in der gegebenen Zeile.
+/// How many cells one degree of longitude is divided into, in the given row.
 fn lon_scale(row: i64, radius_m: f64) -> f64 {
     let mid_lat = (row as f64 + 0.5) * radius_m / METERS_PER_DEGREE;
     METERS_PER_DEGREE * mid_lat.to_radians().cos() / radius_m
@@ -368,17 +364,16 @@ fn cell_of(lat: f64, lon: f64, radius_m: f64) -> (i64, i64) {
 
 // --- Tests --------------------------------------------------------------
 //
-// `#[cfg(test)]`: dieser Block wird nur bei `cargo test` mitkompiliert, nicht
-// in die fertige App. Jede Funktion mit `#[test]` ist ein Testfall (JUnit:
-// @Test). Ein Test besteht, wenn er nicht panict; `assert_eq!` panict bei
-// Ungleichheit.
+// `#[cfg(test)]`: this block is only compiled for `cargo test`, not into the
+// finished app. Every function with `#[test]` is a test case. A test passes if it
+// does not panic; `assert_eq!` panics on inequality.
 #[cfg(test)]
 mod tests {
-    use super::*; // alles aus dem Modul darüber, auch Private
+    use super::*; // everything from the module above, private items too
 
-    const BASE: (f64, f64) = (52.3948, 9.6346); // Hannover
+    const BASE: (f64, f64) = (52.3948, 9.6346); // Hanover
 
-    /// Verschiebt einen Punkt um Meter nach Norden und Osten.
+    /// Moves a point by meters to the north and east.
     fn offset(p: (f64, f64), north_m: f64, east_m: f64) -> (f64, f64) {
         (
             p.0 + north_m / METERS_PER_DEGREE,
@@ -389,14 +384,14 @@ mod tests {
     #[test]
     fn distance_of_one_degree_latitude() {
         let d = distance_m((52.0, 9.0), (53.0, 9.0));
-        assert!((d - 111_320.0).abs() < 1.0, "Abstand war {d}");
+        assert!((d - 111_320.0).abs() < 1.0, "distance was {d}");
     }
 
     #[test]
     fn distance_east_west_shrinks_with_latitude() {
-        // 100 m nach Osten müssen auch bei 52° Nord 100 m ergeben.
+        // 100 m to the east must be 100 m at 52° north too.
         let d = distance_m(BASE, offset(BASE, 0.0, 100.0));
-        assert!((d - 100.0).abs() < 0.01, "Abstand war {d}");
+        assert!((d - 100.0).abs() < 0.01, "distance was {d}");
     }
 
     #[test]
@@ -430,14 +425,14 @@ mod tests {
 
     #[test]
     fn neighbours_across_a_row_border_are_still_joined() {
-        // Genau auf der Zeilengrenze: 1 m davor und 1 m dahinter.
+        // Exactly on the row boundary: 1 m before and 1 m behind it.
         let r = 10.0;
         let border_lat = (BASE.0 * METERS_PER_DEGREE / r).ceil() * r / METERS_PER_DEGREE;
         let south = (border_lat - 1.0 / METERS_PER_DEGREE, BASE.1);
         let north = (border_lat + 1.0 / METERS_PER_DEGREE, BASE.1);
 
-        // Vorbedingung: sie liegen WIRKLICH in verschiedenen Zellen. Sonst
-        // würde der Test nichts beweisen.
+        // Precondition: they REALLY lie in different cells. Otherwise the test would
+        // prove nothing.
         assert_ne!(cell_of(south.0, south.1, r), cell_of(north.0, north.1, r));
 
         let groups = group_by_distance(&[south, north], r);
@@ -462,7 +457,7 @@ mod tests {
 
     #[test]
     fn a_walk_does_not_chain_into_one_group() {
-        // Ein Foto alle 8 m, zehnmal. Mit Verkettung wäre das EINE Gruppe.
+        // A photo every 8 m, ten times. With chaining this would be ONE group.
         let pts: Vec<_> = (0..10).map(|i| offset(BASE, 0.0, 8.0 * i as f64)).collect();
         let groups = group_by_distance(&pts, 10.0);
 
@@ -484,19 +479,19 @@ mod tests {
         assert!(seen.iter().all(|&n| n == 1));
     }
 
-    /// Der wichtigste Test: das Raster ist nur eine Abkürzung und muss exakt
-    /// dasselbe Ergebnis liefern wie der naive Vergleich mit allen Leadern.
+    /// The most important test: the grid is only a shortcut and must give exactly the
+    /// same result as the naive comparison with all leaders.
     #[test]
     fn grid_gives_same_result_as_brute_force() {
         let pts = pseudo_random_points(2000, 300.0);
         let fast = group_by_distance(&pts, 10.0);
         let slow = brute_force(&pts, 10.0);
 
-        // Vorbedingung: Die Daten müssen aussagekräftig sein, also weder alles
-        // in einer Gruppe noch jedes Foto allein.
+        // Precondition: the data must be meaningful, neither everything in one group nor
+        // every photo on its own.
         assert!(
             slow.len() > 100 && slow.len() < 1500,
-            "unbrauchbare Testdaten: {} Gruppen",
+            "useless test data: {} groups",
             slow.len()
         );
         assert!(slow.iter().any(|g| g.len() > 1));
@@ -505,8 +500,8 @@ mod tests {
         assert_eq!(fast_members, slow);
     }
 
-    /// Naive Variante: jedes Foto gegen ALLE Leader. Langsam, aber offensichtlich
-    /// richtig, deshalb taugt sie als Gegenprobe.
+    /// Naive version: every photo against ALL leaders. Slow but obviously correct,
+    /// which makes it a good cross-check.
     fn brute_force(points: &[(f64, f64)], radius_m: f64) -> Vec<Vec<usize>> {
         let mut leaders: Vec<(f64, f64)> = Vec::new();
         let mut members: Vec<Vec<usize>> = Vec::new();
@@ -531,12 +526,12 @@ mod tests {
 
     #[test]
     fn mercator_known_points() {
-        // Zoom 0: die ganze Welt ist ein 256-Pixel-Quadrat.
+        // Zoom 0: the whole world is a square of 256 pixels.
         let (x, y) = web_mercator_px(0.0, 0.0, 0.0);
         assert!((x - 128.0).abs() < 1e-9 && (y - 128.0).abs() < 1e-9);
         let (x, _) = web_mercator_px(0.0, 180.0, 0.0);
         assert!((x - 256.0).abs() < 1e-9);
-        // Jede Zoomstufe verdoppelt die Pixel.
+        // Every zoom level doubles the pixels.
         let (x1, y1) = web_mercator_px(52.4, 9.6, 10.0);
         let (x2, y2) = web_mercator_px(52.4, 9.6, 11.0);
         assert!((x2 - 2.0 * x1).abs() < 1e-6 && (y2 - 2.0 * y1).abs() < 1e-6);
@@ -544,13 +539,13 @@ mod tests {
 
     #[test]
     fn mercator_distance_matches_meters_at_high_zoom() {
-        // 100 m nach Osten sind bei Zoom 18 etwa 100 / (156543 * cos(lat) / 2^18) Pixel.
+        // 100 m to the east is about 100 / (156543 * cos(lat) / 2^18) pixels at zoom 18.
         let a = web_mercator_px(BASE.0, BASE.1, 18.0);
         let b_pos = offset(BASE, 0.0, 100.0);
         let b = web_mercator_px(b_pos.0, b_pos.1, 18.0);
         let meters_per_pixel = 156_543.03 * BASE.0.to_radians().cos() / 2f64.powi(18);
         let expected = 100.0 / meters_per_pixel;
-        assert!(((b.0 - a.0) - expected).abs() < 0.5, "Pixel: {}", b.0 - a.0);
+        assert!(((b.0 - a.0) - expected).abs() < 0.5, "pixels: {}", b.0 - a.0);
     }
 
     #[test]
@@ -574,7 +569,7 @@ mod tests {
         }
     }
 
-    /// Wo liegt ein Punkt im Fenster, wenn die Karte `view` zeigt?
+    /// Where does a point lie in the window when the map shows `view`?
     fn on_screen(view: &View, spec: &FitSpec, point: (f64, f64)) -> (f64, f64) {
         let (cx, cy) = web_mercator_px(view.lat, view.lon, view.zoom);
         let (px, py) = web_mercator_px(point.0, point.1, view.zoom);
@@ -589,19 +584,19 @@ mod tests {
     #[test]
     fn fit_view_shows_every_marker_completely_and_as_large_as_possible() {
         let spec = spec();
-        // Die Punkte aus dem Screenshot: Flensburg bis Hannover.
+        // Flensburg to Hanover.
         let points = [(54.8, 9.4), (52.4, 9.7), (52.5, 10.6), (53.6, 10.0)];
         let view = fit_view(&points, &spec).unwrap();
 
         for &p in &points {
             let (x, y) = on_screen(&view, &spec, p);
-            // Koordinate liegt im Fenster, und der Marker rechts und unterhalb
-            // ebenfalls.
+            // The coordinate is inside the window, and so is the marker to the right and
+            // below it.
             assert!(x >= 0.0 && x + spec.extra_right <= spec.width, "x = {x}");
             assert!(y >= 0.0 && y + spec.extra_below <= spec.height, "y = {y}");
         }
 
-        // Eine Stufe näher würde nicht mehr passen (sonst wäre es zu weit weg).
+        // One level closer must not fit any more (otherwise we were too far out).
         let closer = View {
             zoom: view.zoom + 1.0,
             ..view
@@ -613,7 +608,7 @@ mod tests {
                 && y >= 0.0
                 && y + spec.extra_below <= spec.height
         });
-        assert!(!fits, "die Ansicht war nicht so nah wie möglich");
+        assert!(!fits, "the view was not as close as possible");
     }
 
     #[test]
@@ -623,8 +618,8 @@ mod tests {
         let view = fit_view(&[point], &spec).unwrap();
         assert_eq!(view.zoom, spec.max_zoom);
 
-        // Der sichtbare Marker (Koordinate bis Koordinate + Überstand) soll in
-        // der Fenstermitte liegen.
+        // The visible marker (coordinate to coordinate + overhang) should be in the
+        // middle of the window.
         let (x, y) = on_screen(&view, &spec, point);
         assert!((x + spec.extra_right / 2.0 - spec.width / 2.0).abs() < 1e-6);
         assert!((y + spec.extra_below / 2.0 - spec.height / 2.0).abs() < 1e-6);
@@ -638,7 +633,7 @@ mod tests {
             for (i, a) in points.iter().enumerate() {
                 for b in &points[i + 1..] {
                     let d = ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
-                    assert!(d >= 80.0 - 1e-6, "count {count}: Abstand {d}");
+                    assert!(d >= 80.0 - 1e-6, "count {count}: distance {d}");
                 }
             }
         }
@@ -646,11 +641,11 @@ mod tests {
 
     #[test]
     fn slots_follow_the_direction_of_the_points() {
-        // Punkte liegen oben, rechts, unten, links, aber in gemischter Reihenfolge.
+        // The points lie top, right, bottom, left, but in mixed order.
         let points = [(0.0, 10.0), (10.0, 0.0), (0.0, -10.0), (-10.0, 0.0)];
         let slots = [(-80.0, 0.0), (0.0, -80.0), (80.0, 0.0), (0.0, 80.0)];
         let assigned = assign_to_slots(&points, &slots);
-        // Jeder Punkt bekommt den Platz in seiner Richtung.
+        // Every point gets the slot in its direction.
         assert_eq!(assigned, vec![3, 2, 1, 0]);
     }
 
@@ -663,11 +658,11 @@ mod tests {
 
     #[test]
     fn planar_cluster_uses_square_distance() {
-        // Diagonal 50/50: als Kreis 70,7 (> 60, getrennt), als Quadrat 50 (<= 60,
-        // die Marker würden sich überdecken, also verschmolzen).
+        // Diagonal 50/50: as a circle 70.7 (> 60, separate), as a square 50 (<= 60, the
+        // markers would overlap, so they are merged).
         let pts = [(0.0, 0.0), (50.0, 50.0)];
         assert_eq!(cluster_planar(&pts, 60.0), vec![vec![0, 1]]);
-        // Auf einer Achse ändert sich nichts.
+        // Nothing changes along an axis.
         let pts = [(0.0, 0.0), (70.0, 0.0)];
         assert_eq!(cluster_planar(&pts, 60.0).len(), 2);
     }
@@ -686,7 +681,7 @@ mod tests {
             .collect();
         let radius = 60.0;
 
-        // naiv: jedes gegen alle Leader
+        // naive: each against all leaders
         let mut leaders: Vec<(f64, f64)> = Vec::new();
         let mut expected: Vec<Vec<usize>> = Vec::new();
         for (i, &p) in pts.iter().enumerate() {
@@ -709,15 +704,15 @@ mod tests {
         let actual = cluster_planar(&pts, radius);
         assert!(
             actual.len() > 20 && actual.len() < 1000,
-            "{} Gruppen",
+            "{} groups",
             actual.len()
         );
         assert_eq!(actual, expected);
     }
 
-    /// Wiederholbare "Zufallszahlen" ohne Zusatz-Bibliothek: ein einfacher
-    /// linearer Kongruenzgenerator. Gleicher Start, gleiche Folge, also ist
-    /// der Test bei jedem Lauf identisch.
+    /// Repeatable "random numbers" without an extra library: a simple linear
+    /// congruential generator. Same start, same sequence, so the test is identical on
+    /// every run.
     fn pseudo_random_points(count: usize, area_m: f64) -> Vec<(f64, f64)> {
         let mut state: u64 = 42;
         let mut next = move || {

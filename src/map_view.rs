@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -8,60 +11,60 @@ use gtk::{gdk, gio, glib};
 use shumate::prelude::*;
 
 use crate::photo_object::PhotoObject;
+use crate::i18n::{ntr_f, tr, tr_f};
 use crate::{group_dialog, grouping, locate, thumbnails};
 
-/// Fotos innerhalb dieses Abstands gelten als "am selben Ort". Das fängt die
-/// normale GPS-Unschärfe auf. Unabhängig vom Zoom.
+/// Photos within this distance count as "at the same place". This absorbs the
+/// usual GPS inaccuracy. Independent of the zoom.
 const GROUP_RADIUS_M: f64 = 10.0;
 
-/// Kantenlänge des Vorschaubilds im Marker (Pixel).
+/// Edge length of the thumbnail in a marker (pixels).
 const MARKER_PX: i32 = 60;
 
-/// Breite des weißen Rahmens um das Bild.
+/// Width of the frame around the picture.
 const FRAME_PX: i32 = 3;
 
-/// Größe der Spitze links neben dem Rahmen (Breite und Höhe).
+/// Size of the tip to the left of the frame (width and height).
 const TIP_PX: i32 = 10;
 
-/// Größe des quadratischen Rahmens samt Bild.
+/// Size of the square frame including the picture.
 const MARKER_WIDTH: i32 = MARKER_PX + 2 * FRAME_PX;
 
-/// Gesamtbreite eines exakten Markers: Spitze plus Rahmen. Die Höhe ist die
-/// des Rahmens, denn die Spitze liegt neben ihm.
+/// Total width of an exact marker: tip plus frame. Its height is that of the
+/// frame, since the tip lies beside it.
 const EXACT_WIDTH: i32 = TIP_PX + MARKER_WIDTH;
 
-/// Näher als das (in Bildschirmpixeln, in x UND y) werden Gruppen zu einer
-/// unscharfen Gruppe verschmolzen. Je kleiner der Wert, desto früher löst sich
-/// eine Gruppe beim Hineinzoomen auf, und desto stärker dürfen sich Marker
-/// überlappen. Bei 1.0 würden sie sich gar nicht überdecken, bei 0.65 darf sich
-/// etwa ein Drittel der Kantenlänge überlappen.
+/// Groups closer than this (in screen pixels, in x AND y) are merged into a fuzzy
+/// group. The smaller the value, the earlier a group splits up when zooming in,
+/// and the more markers may overlap. At 1.0 they would not overlap at all, at
+/// 0.65 about a third of the edge length may overlap.
 const MERGE_FACTOR: f64 = 0.65;
 const MERGE_RADIUS_PX: f64 = MARKER_PX as f64 * MERGE_FACTOR;
 
-/// Dauer des Kartenflugs beim Einpassen und bei der Startansicht (Millisekunden).
+/// Duration of the map flight when fitting and for the start view (milliseconds).
 const VIEW_CHANGE_MS: u32 = 1000;
 
-/// Freier Rand um die Marker, wenn die Karte auf alle Fotos eingepasst wird.
+/// Free margin around the markers when the map is fitted to all photos.
 const FIT_MARGIN_PX: f64 = 24.0;
 
-/// Mindestabstand der Marker-Mitten im Fächer. Ein Marker ist 64 px breit,
-/// seine Diagonale gut 90 px; 84 lässt nur an den Ecken ein wenig Überlapp zu.
+/// Minimum distance of the marker centers in the fan. A marker is 64 px wide, its
+/// diagonal about 90 px; 84 allows only a little overlap at the corners.
 const FAN_SPACING_PX: f64 = 84.0;
 
-/// Bei großem Maßstab (siehe `FAN_LIMIT_FROM_M_PER_PX`) werden Gruppen mit mehr
-/// Untergruppen nicht aufgefächert. Später per Einstellungsdialog änderbar.
+/// At large scales (see `FAN_LIMIT_FROM_M_PER_PX`) groups with more subgroups
+/// than this are not fanned out. To be made configurable later.
 const FAN_MAX_CELLS: usize = 12;
 
-/// Ab diesem Maßstab gilt das Limit: Meter pro Bildschirmpixel. 10 m/px heißt,
-/// dass die Maßstabsleiste (ca. 100 px) etwa 1 km zeigt.
+/// From this scale on the limit applies: meters per screen pixel. 10 m/px means
+/// that the scale bar (about 100 px) shows about 1 km.
 const FAN_LIMIT_FROM_M_PER_PX: f64 = 10.0;
 
-/// Wie lange nach einem Klick auf einen Doppelklick gewartet wird, bevor
-/// aufgefächert wird (Millisekunden).
+/// How long to wait for a double click after a click before fanning out
+/// (milliseconds).
 const DOUBLE_CLICK_MS: u64 = 250;
 
-/// Aussehen der Marker. GTK-Widgets werden über CSS gestaltet, ähnlich wie
-/// bei einer Webseite. Die Klassennamen sind unsere eigenen.
+/// Look of the markers. GTK widgets are styled with CSS, much like a web page.
+/// The class names are our own.
 const MARKER_CSS: &str = "
 .photo-marker-frame {
     background: white;
@@ -103,13 +106,13 @@ const MARKER_CSS: &str = "
 }
 ";
 
-/// Registriert das CSS für die ganze Anwendung (für alle Fenster dieser Anzeige).
+/// Registers the CSS for the whole application (all windows of this display).
 fn install_marker_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(MARKER_CSS);
 
-    // `Display::default()` ist ein `Option`: ohne Anzeige (z. B. in Tests)
-    // gibt es nichts zu gestalten, dann überspringen wir es.
+    // `Display::default()` is an `Option`: without a display (e.g. in tests) there
+    // is nothing to style, so we skip it.
     if let Some(display) = gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
             &display,
@@ -119,46 +122,44 @@ fn install_marker_css() {
     }
 }
 
-/// Ein Marker kann zwei Dinge bedeuten.
+/// A marker can mean different things.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum MarkerKind {
-    /// Genau eine 10-m-Zelle: die Position ist genau, die Spitze zeigt darauf.
-    /// Nur solche Gruppen taugen später als Quelle für Koordinaten.
+    /// Exactly one 10 m cell: the position is precise and the tip points at it. Only
+    /// such groups serve as a source of coordinates.
     Exact,
-    /// Mehrere Zellen, die bei diesem Zoom übereinanderliegen. Die Position ist
-    /// nur ein Mittelwert, deshalb keine Spitze und gestapelter Rahmen. Der
-    /// Rahmen sitzt aber an derselben Stelle wie bei einem exakten Marker
-    /// (Platzhalter statt Spitze), damit beim Verschmelzen nichts springt.
+    /// Several cells that overlap at this zoom. The position is only a mean, so there
+    /// is no tip and the frame looks stacked. The frame sits at the same place as on
+    /// an exact marker (placeholder instead of the tip) so nothing jumps on merging.
     Merged,
-    /// Wie `Merged`, aber das Auffächern ist bei diesem Maßstab gesperrt (zu
-    /// viele Untergruppen). Eine Lupe zeigt: erst hineinzoomen.
+    /// Like `Merged`, but fanning out is blocked at this scale (too many subgroups).
+    /// A magnifier shows: zoom in first.
     MergedNeedsZoom,
-    /// Im aufgefächerten Zustand: weder Spitze noch Platzhalter. Der Marker
-    /// sitzt mit seiner Mitte auf dem Kreisplatz, eine Linie führt zur Koordinate.
+    /// In the fanned-out state: neither tip nor placeholder. The marker sits with its
+    /// center on the slot of the circle, a line leads to the coordinate.
     Fanned,
 }
 
-/// Das Aussehen einer Gruppe: quadratisches Vorschaubild mit weißem Rahmen,
-/// bei mehreren Fotos ein Zähler unten rechts, und bei exakten Gruppen links
-/// oben eine Spitze, die nach links auf die Koordinate zeigt. Das Bild liegt
-/// also rechts neben dem Ort:
+/// The look of a group: square thumbnail with a frame, a counter at the bottom
+/// right for several photos, and for exact groups a tip at the top left that
+/// points left at the coordinate. So the picture lies to the right of the place:
 ///
 /// ```text
 ///   ◀──────────┐
-///   ╲  Bild    │
+///   ╲  picture │
 ///    ╲         │
 ///     ┘      3 │
 ///      └───────┘
-///   ↑ Spitze = Koordinate
+///   ↑ tip = coordinate
 /// ```
 fn group_widget(texture: Option<&gdk::Texture>, count: usize, kind: MarkerKind) -> gtk::Box {
     group_widget_with_picture(texture, count, kind, None).0
 }
 
-/// Lädt das Thumbnail im Hintergrund und setzt es in `picture`, sobald es da
-/// ist. Nimmt das erste Foto der Liste, das sich lesen lässt. Das Bild wird nur
-/// schwach gehalten: Wurde der Marker inzwischen abgebaut (Zoom, Fächer
-/// geschlossen), passiert nichts.
+/// Loads the thumbnail in the background and puts it into `picture` once it is
+/// there. Takes the first photo of the list that can be read. The picture is only
+/// held weakly: if the marker has been removed meanwhile (zoom, fan closed),
+/// nothing happens.
 fn fill_picture(picture: &gtk::Picture, photos: &[&PhotoObject]) {
     let paths: Vec<PathBuf> = photos.iter().map(|p| p.photo().path.clone()).collect();
     let weak = ObjectExt::downgrade(picture);
@@ -169,9 +170,9 @@ fn fill_picture(picture: &gtk::Picture, photos: &[&PhotoObject]) {
     });
 }
 
-/// Wie `group_widget`, gibt aber zusätzlich das Bild zurück, damit man das
-/// Thumbnail später nachliefern kann. `panel` ist das Panel, aus dem das Foto
-/// stammt: Es bestimmt die Rahmenfarbe (aus den Einstellungen).
+/// Like `group_widget`, but also returns the picture so the thumbnail can be
+/// delivered later. `panel` is the panel the photo comes from: it determines the
+/// frame color (from the settings).
 fn group_widget_with_picture(
     texture: Option<&gdk::Texture>,
     count: usize,
@@ -187,11 +188,10 @@ fn group_widget_with_picture(
 
     picture.set_paintable(texture);
 
-    // `width_request` setzt nur das MINIMUM. Die Marker-Ebene fragt aber nach
-    // der natürlichen Größe, und die ist beim Picture die Bildgröße (256 px).
-    // `adw::Clamp` deckelt die natürliche Größe: einer für die Breite, einer
-    // für die Höhe. Ohne diese Deckelung wäre jeder Marker so groß wie sein
-    // Thumbnail (siehe Test unten).
+    // `width_request` only sets the MINIMUM. The marker layer asks for the natural
+    // size, which for a Picture is the image size (256 px). `adw::Clamp` caps the
+    // natural size: one for the width, one for the height. Without this cap every
+    // marker would be as large as its thumbnail (see the test below).
     let clamp_width = adw::Clamp::builder()
         .orientation(gtk::Orientation::Horizontal)
         .maximum_size(MARKER_PX)
@@ -205,7 +205,7 @@ fn group_widget_with_picture(
         .child(&clamp_width)
         .build();
 
-    // `Overlay` legt Widgets übereinander: Bild unten, Zähler obendrauf.
+    // `Overlay` stacks widgets: picture at the bottom, counter on top.
     let overlay = gtk::Overlay::builder().child(&clamp_height).build();
     if count > 1 {
         let badge = gtk::Label::builder()
@@ -218,7 +218,7 @@ fn group_widget_with_picture(
     }
 
     if kind == MarkerKind::MergedNeedsZoom {
-        // Lupe oben links im Bild.
+        // Magnifier at the top left of the picture.
         let hint = gtk::Image::from_icon_name("zoom-in-symbolic");
         hint.set_pixel_size(14);
         hint.set_halign(gtk::Align::Start);
@@ -227,8 +227,7 @@ fn group_widget_with_picture(
         overlay.add_overlay(&hint);
     }
 
-    // Der Rahmen ist eine Box, weil GtkBox Innenabstand (padding) aus dem CSS
-    // übernimmt.
+    // The frame is a Box because GtkBox honors the padding from the CSS.
     let frame = gtk::Box::builder().build();
     frame.add_css_class("photo-marker-frame");
     if let Some(panel) = panel {
@@ -240,36 +239,33 @@ fn group_widget_with_picture(
     }
     frame.append(&overlay);
 
-    // Nebeneinander statt untereinander: links die Spitze (nur bei exakten
-    // Markern), rechts der Rahmen.
+    // Side by side: the tip on the left (exact markers only), the frame on the right.
     let widget = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .build();
     if kind == MarkerKind::Exact {
         widget.append(&tip_widget(panel));
     } else if is_merged {
-        // Unsichtbarer Platzhalter in der Breite der Spitze. Dadurch liegt der
-        // Rahmen eines unscharfen Markers relativ zur Koordinate genau dort, wo
-        // der eines exakten läge. Ohne ihn säße er um die Spitzenbreite weiter
-        // links, und der Abstand, nach dem wir verschmelzen, passte nicht mehr
-        // zu dem, was man auf dem Bildschirm sieht.
+        // Invisible placeholder as wide as the tip. So the frame of a fuzzy marker sits
+        // relative to the coordinate exactly where that of an exact one would. Without
+        // it, it would sit one tip width further left, and the distance we merge by
+        // would no longer match what is seen on screen.
         widget.append(&gtk::Box::builder().width_request(TIP_PX).build());
     }
     widget.append(&frame);
     (widget, picture)
 }
 
-/// Die Spitze: ein Dreieck, das die obere Kante des Rahmens nach links
-/// verlängert. Die Spitze liegt ganz links oben. Gezeichnet mit Cairo
-/// (2D-Grafikbibliothek).
+/// The tip: a triangle that extends the upper edge of the frame to the left. Its
+/// apex is at the far top left. Drawn with Cairo (2D graphics library).
 fn tip_widget(panel: Option<usize>) -> gtk::DrawingArea {
     let tip = gtk::DrawingArea::builder()
         .content_width(TIP_PX)
         .content_height(TIP_PX)
-        .valign(gtk::Align::Start) // oben, nicht in der Mitte der Rahmenhöhe
+        .valign(gtk::Align::Start) // at the top, not centered on the frame height
         .build();
-    // Die Farbe der Spitze kommt aus dem CSS (`color`), damit sie mit dem Rahmen
-    // wechselt, wenn der Benutzer die Panel-Farbe ändert.
+    // The color of the tip comes from the CSS (`color`), so it changes together with
+    // the frame when the user changes the panel color.
     tip.add_css_class("photo-marker-tip");
     if let Some(panel) = panel {
         tip.add_css_class(&format!("panel-{panel}"));
@@ -278,21 +274,21 @@ fn tip_widget(panel: Option<usize>) -> gtk::DrawingArea {
         let color = area.color();
         let (w, h) = (f64::from(width), f64::from(height));
 
-        // Füllung: ein geschlossenes Dreieck.
-        cr.move_to(w, 0.0); // oben rechts (Ecke des Rahmens)
-        cr.line_to(0.0, 0.0); // die Spitze: ganz links oben
-        cr.line_to(w, h); // unten rechts (an der linken Kante des Rahmens)
+        // Fill: a closed triangle.
+        cr.move_to(w, 0.0); // top right (corner of the frame)
+        cr.line_to(0.0, 0.0); // the tip: top left
+        cr.line_to(w, h); // bottom right (on the left edge of the frame)
         cr.close_path();
         cr.set_source_rgb(
             f64::from(color.red()),
             f64::from(color.green()),
             f64::from(color.blue()),
         );
-        // Cairo-Aufrufe liefern ein `Result`. Fehler beim Zeichnen sind hier
-        // unwichtig, deshalb `let _ =` (bewusst ignorieren).
+        // Cairo calls return a `Result`. Drawing errors do not matter here, hence
+        // `let _ =` (deliberately ignored).
         let _ = cr.fill();
 
-        // Umriss: nur die zwei Außenkanten, nicht die Kante zum Rahmen hin.
+        // Outline: only the two outer edges, not the edge towards the frame.
         cr.move_to(w, 0.0);
         cr.line_to(0.0, 0.0);
         cr.line_to(w, h);
@@ -305,14 +301,14 @@ fn tip_widget(panel: Option<usize>) -> gtk::DrawingArea {
 
 fn tooltip(photos: &[&PhotoObject]) -> String {
     match photos {
-        // Muster auf Slices: genau ein Element, und gleich benannt.
+        // Slice patterns: exactly one element, bound to a name.
         [only] => only.photo().file_name(),
-        _ => format!("{} Fotos", photos.len()),
+        _ => tr_f("{n} photos", &[("n", &photos.len().to_string())]),
     }
 }
 
-/// Setzt das bevorzugte Foto (falls in der Liste) an den Anfang. Das erste Foto
-/// liefert Vorschaubild und Rahmenfarbe des Markers.
+/// Moves the preferred photo (if in the list) to the front. The first photo
+/// provides thumbnail and frame color of the marker.
 fn preferred_first<'a>(
     mut photos: Vec<&'a PhotoObject>,
     preferred: Option<&PhotoObject>,
@@ -325,8 +321,8 @@ fn preferred_first<'a>(
     photos
 }
 
-/// Die Rahmenfarbe eines Markers: die des Panels, aus dem ALLE seine Fotos
-/// stammen. Kommen sie aus beiden, bleibt der Rahmen neutral (weiß).
+/// The frame color of a marker: that of the panel ALL its photos come from. If
+/// they come from both, the frame stays neutral (white).
 fn common_panel(photos: &[&PhotoObject]) -> Option<usize> {
     let first = photos.first()?.panel();
     photos
@@ -335,65 +331,62 @@ fn common_panel(photos: &[&PhotoObject]) -> Option<usize> {
         .then_some(first)
 }
 
-/// Alle Fotos einer 10-m-Zelle samt ihrer mittleren Position.
+/// All photos of a 10 m cell with their mean position.
 struct CellGroup {
     lat: f64,
     lon: f64,
     photos: Vec<PhotoObject>,
 }
 
-/// Was die Karte sich merken muss, damit sie beim Zoomen neu verschmelzen kann,
-/// ohne die Fotos neu zu gruppieren.
+/// What the map has to remember so it can merge again when zooming without
+/// grouping the photos again.
 #[derive(Default)]
 struct State {
-    /// `Rc`: wird beim Zoomen kurz ausgeliehen, ohne die `RefCell` zu sperren
-    /// (der Aufruf ist eine Kopie des Zählers, nicht der Liste).
+    /// `Rc`: borrowed briefly when zooming without locking the `RefCell` (the call
+    /// copies the counter, not the list).
     cells: Rc<Vec<CellGroup>>,
-    /// Die Aufteilung in Marker, die gerade auf der Karte steht. Ändert sich
-    /// beim Zoomen nichts daran, bauen wir nichts neu.
+    /// The partition into markers currently on the map. If zooming does not change
+    /// it, nothing is rebuilt.
     shown: Option<Vec<Vec<usize>>>,
-    /// Die Zellen (Indizes in `cells`) der aufgefächerten Gruppe, solange ein
-    /// Fächer offen ist. Dann zeigt die Karte nur ihn.
+    /// The cells (indices into `cells`) of the fanned-out group while a fan is open.
+    /// The map then shows only that.
     fan: Option<Vec<usize>>,
-    /// Zählt Klicks auf unscharfe Marker. Ein Doppelklick erhöht ihn ein
-    /// zweites Mal und macht damit das verzögerte Auffächern des ersten Klicks
-    /// ungültig.
+    /// Counts clicks on fuzzy markers. A double click increments it a second time and
+    /// thereby invalidates the delayed fan-out of the first click.
     click_generation: u32,
-    /// Das zuletzt im Panel angeklickte Foto: Seine Gruppe zeigt es als
-    /// Vorschaubild.
+    /// The photo last clicked in a panel: its group shows it as the thumbnail.
     preferred: Option<PhotoObject>,
 }
 
-/// Verbindungen nach außen, die `main` setzt. Die Karte kennt die Panels nicht;
-/// sie fragt nur über diese Funktionen. (Java: zwei kleine Callback-Interfaces.)
+/// Connections to the outside, set by `main`. The map does not know the panels;
+/// it only asks through these functions.
 #[derive(Default)]
 struct Hooks {
-    /// Wie viele Fotos sind als Ziel ausgewählt?
+    /// How many photos are selected as targets?
     target_count: Option<Rc<dyn Fn() -> usize>>,
-    /// Der Benutzer will die Koordinate (Breite, Länge) auf die Ziele übernehmen.
+    /// The user wants to apply the coordinate (latitude, longitude) to the targets.
     apply: Option<Rc<dyn Fn(f64, f64)>>,
 }
 
-/// Die Karte in der Mitte. Hält das Widget, die Ebene mit den Markern und den
-/// Zustand.
+/// The map in the middle. Holds the widget, the layer with the markers and the
+/// state.
 ///
-/// `#[derive(Clone)]` ist hier billig: GObjects und `Rc` kopieren nur einen
-/// Referenzzähler. Alle Klone zeigen auf dieselbe Karte.
+/// `#[derive(Clone)]` is cheap here: GObjects and `Rc` only copy a reference
+/// count. All clones point to the same map.
 #[derive(Clone)]
 pub struct PhotoMap {
     widget: shumate::SimpleMap,
     layer: shumate::MarkerLayer,
     state: Rc<RefCell<State>>,
-    /// Die Linien des Fächers, eine Ebene je Linie (ein `PathLayer` zeichnet nur
-    /// einen Linienzug). Nur Ebenen, keine Closures: kein Zyklus.
+    /// The lines of the fan, one layer per line (a `PathLayer` draws only a single
+    /// polyline). Only layers, no closures: no cycle.
     lines: Rc<RefCell<Vec<shumate::PathLayer>>>,
     hooks: Rc<RefCell<Hooks>>,
 }
 
-/// Die schwache Variante von `PhotoMap`: hält die Karte nicht am Leben.
-/// `WeakRef<T>` ist die GObject-Version von Javas `WeakReference<T>`.
-/// Der Zustand darf stark bleiben: er enthält Fotos, aber keine Widgets, es
-/// entsteht also kein Zyklus.
+/// The weak variant of `PhotoMap`: does not keep the map alive. `WeakRef<T>` is a
+/// weak reference to a GObject. The state may stay strong: it holds photos but no
+/// widgets, so there is no cycle.
 pub struct PhotoMapWeak {
     widget: glib::WeakRef<shumate::SimpleMap>,
     layer: glib::WeakRef<shumate::MarkerLayer>,
@@ -402,16 +395,14 @@ pub struct PhotoMapWeak {
     hooks: Rc<RefCell<Hooks>>,
 }
 
-// Mit diesen zwei Traits versteht das `clone!`-Makro `#[weak]` auch für unseren
-// eigenen Typ. Ein Trait ist wie ein Java-Interface, das man auch für fremde
-// oder eigene Typen NACHTRÄGLICH implementieren kann.
+// With these two traits the `clone!` macro understands `#[weak]` for our own
+// type too. A trait can be implemented afterwards, for foreign or own types.
 impl glib::clone::Downgrade for PhotoMap {
     type Weak = PhotoMapWeak;
 
     fn downgrade(&self) -> Self::Weak {
-        // `ObjectExt::downgrade(&x)` statt `x.downgrade()`: zwei Traits haben
-        // eine Methode dieses Namens. Der volle Aufruf sagt, welche gemeint ist
-        // (in Java gäbe es das Problem bei zwei Interfaces mit gleicher Default-Methode).
+        // `ObjectExt::downgrade(&x)` instead of `x.downgrade()`: two traits have a
+        // method of this name. The full call says which one is meant.
         PhotoMapWeak {
             widget: ObjectExt::downgrade(&self.widget),
             layer: ObjectExt::downgrade(&self.layer),
@@ -425,8 +416,8 @@ impl glib::clone::Downgrade for PhotoMap {
 impl glib::clone::Upgrade for PhotoMapWeak {
     type Strong = PhotoMap;
 
-    /// `None`, sobald die Karte schon freigegeben wurde. Beide Teile müssen
-    /// noch leben, sonst gibt es nichts mehr zu aktualisieren.
+    /// `None` once the map has been freed. All parts must still be alive, otherwise
+    /// there is nothing left to update.
     fn upgrade(&self) -> Option<PhotoMap> {
         Some(PhotoMap {
             widget: self.widget.upgrade()?,
@@ -442,18 +433,18 @@ impl PhotoMap {
     pub fn new() -> Self {
         install_marker_css();
 
-        // SimpleMap = Karte plus Zoom-Knöpfe, Kompass, Maßstab und Lizenzhinweis.
+        // SimpleMap = map plus zoom buttons, compass, scale and license notice.
         let widget = shumate::SimpleMap::new();
 
-        // Kartenquelle: OpenStreetMap. Die Registry kennt die gängigen Quellen.
-        // `by_id` gibt ein `Option` zurück (ID unbekannt -> None), und
-        // `set_map_source` nimmt ein `Option<&…>`, deshalb `.as_ref()`.
+        // Map source: OpenStreetMap. The registry knows the common sources. `by_id`
+        // returns an `Option` (unknown ID -> None), and `set_map_source` takes an
+        // `Option<&…>`, hence `.as_ref()`.
         let registry = shumate::MapSourceRegistry::with_defaults();
         widget.set_map_source(registry.by_id(shumate::MAP_SOURCE_OSM_MAPNIK).as_ref());
 
-        // Die Marker leben auf einer eigenen Ebene über den Kacheln. Sie braucht
-        // den Viewport, der weiß, welcher Kartenausschnitt gerade sichtbar ist.
-        let viewport = widget.viewport().expect("SimpleMap hat einen Viewport");
+        // The markers live on a layer of their own above the tiles. It needs the
+        // viewport, which knows which part of the map is visible.
+        let viewport = widget.viewport().expect("SimpleMap has a viewport");
         let layer = shumate::MarkerLayer::new(&viewport);
         widget.add_overlay_layer(&layer);
 
@@ -465,17 +456,17 @@ impl PhotoMap {
             hooks: Rc::default(),
         };
 
-        // Bei jeder Zoomänderung neu verschmelzen. Der Viewport gehört der
-        // Karte, deshalb `#[weak]`: der Closure soll sie nicht am Leben halten.
+        // Merge again on every zoom change. The viewport belongs to the map, hence
+        // `#[weak]`: the closure must not keep it alive.
         viewport.connect_zoom_level_notify(clone!(
             #[weak]
             map,
             move |_| map.on_zoom_changed()
         ));
 
-        // Klick auf die leere Karte schließt den Fächer. Marker-Klicks werden von
-        // den Gesten der Marker "beansprucht" und kommen hier nicht an. Wir
-        // reagieren auf das Loslassen: ein Verschieben der Karte löst es nicht aus.
+        // A click on the empty map closes the fan. Marker clicks are claimed by the
+        // markers' gestures and do not arrive here. We react to the release: dragging
+        // the map does not trigger it.
         let click = gtk::GestureClick::new();
         click.connect_released(clone!(
             #[weak]
@@ -484,7 +475,7 @@ impl PhotoMap {
         ));
         map.widget.add_controller(click);
 
-        // Rechtsklick auf die leere Karte: Kontextmenü für genau diesen Punkt.
+        // Right click on the empty map: context menu for exactly this point.
         let right_click = gtk::GestureClick::builder().button(3).build();
         right_click.connect_pressed(clone!(
             #[weak]
@@ -499,7 +490,7 @@ impl PhotoMap {
         ));
         map.widget.add_controller(right_click);
 
-        // Escape schließt ihn auch (wirkt, wenn der Fokus in der Karte liegt).
+        // Escape closes it as well (works when the focus is in the map).
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(clone!(
             #[weak]
@@ -522,18 +513,18 @@ impl PhotoMap {
         &self.widget
     }
 
-    /// Gibt es Fotos mit Position auf der Karte?
+    /// Are there photos with a position on the map?
     pub fn has_photos(&self) -> bool {
         !self.state.borrow().cells.is_empty()
     }
 
-    /// Ausgangsansicht, solange noch keine Fotos da sind: um `(lat, lon)`
-    /// zentriert, so gezoomt, dass das Fenster etwa `span_km` breit ist.
+    /// Start view while there are no photos yet: centered on `(lat, lon)`, zoomed so
+    /// that the window is about `span_km` wide.
     pub fn show_start_view(&self, lat: f64, lon: f64, span_km: f64) {
         let (Some(viewport), Some(map)) = (self.widget.viewport(), self.widget.map()) else {
             return;
         };
-        // Die Fenstergröße ist beim Start oft noch unbekannt: dann eine übliche Breite.
+        // At startup the window size is often still unknown: use a usual width then.
         let width = if self.widget.width() > 100 {
             self.widget.width()
         } else {
@@ -541,16 +532,15 @@ impl PhotoMap {
         };
         let zoom = locate::zoom_for_span(lat, f64::from(width), span_km)
             .clamp(2.0, f64::from(viewport.max_zoom_level()));
-        // Kurzer Flug statt Sprung: `set_zoom_level` + `center_on` ließen die
-        // Kachelebene manchmal mit alten, grob vergrößerten Kacheln stehen (leere
-        // oder unscharfe Karte, bis man das Mausrad benutzt). Beim Flug meldet
-        // die Karte jeden Zwischenschritt und lädt die Kacheln neu.
+        // A short flight instead of a jump: `set_zoom_level` + `center_on` sometimes left
+        // the tile layer with old, coarsely magnified tiles (empty or blurry map until
+        // the mouse wheel was used). During the flight the map reports every step and
+        // reloads the tiles.
         map.go_to_full_with_duration(lat, lon, zoom, VIEW_CHANGE_MS);
     }
 
-    /// Ein Foto wurde im Panel angeklickt: Karte darauf zentrieren, und die
-    /// Gruppe, zu der es gehört, zeigt es als Vorschaubild. Fotos ohne Position
-    /// haben nichts zu zeigen.
+    /// A photo was clicked in a panel: center the map on it, and the group it belongs
+    /// to shows it as its thumbnail. Photos without a position have nothing to show.
     pub fn focus_photo(&self, photo: &PhotoObject) {
         let Some((lat, lon)) = photo.photo().gps else {
             return;
@@ -561,32 +551,32 @@ impl PhotoMap {
         {
             let mut state = self.state.borrow_mut();
             state.preferred = Some(photo.clone());
-            state.fan = None; // ein offener Fächer passt nicht mehr
+            state.fan = None; // an open fan no longer fits
         }
         self.clear_lines();
         map.go_to(lat, lon);
         self.rebuild_markers(true);
     }
 
-    /// Sagt der Karte, wie sie die Zahl der ausgewählten Ziel-Fotos erfährt.
+    /// Tells the map how to learn the number of selected target photos.
     pub fn set_target_counter(&self, counter: impl Fn() -> usize + 'static) {
         self.hooks.borrow_mut().target_count = Some(Rc::new(counter));
     }
 
-    /// Wird aufgerufen, wenn im Kontextmenü "Koordinaten übernehmen…" gewählt
-    /// wird, mit Breite und Länge des gewählten Orts.
+    /// Called when "Apply coordinates…" is chosen in the context menu, with latitude
+    /// and longitude of the chosen place.
     pub fn connect_apply_coordinates(&self, callback: impl Fn(f64, f64) + 'static) {
         self.hooks.borrow_mut().apply = Some(Rc::new(callback));
     }
 
-    /// Kontextmenü an der Stelle (x, y) der Karte für die Koordinate `coords`.
+    /// Context menu at position (x, y) of the map for the coordinate `coords`.
     ///
-    /// Mit `show_pin` erscheint solange das Menü offen ist ein roter Punkt auf
-    /// der Koordinate. Bei einem leeren Kartenpunkt sieht man sonst nicht, was
-    /// gemeint ist; ein Marker zeigt seinen Ort selbst.
+    /// With `show_pin` a red dot is shown on the coordinate while the menu is open.
+    /// For an empty map point one could not see what is meant otherwise; a marker
+    /// shows its place itself.
     ///
-    /// `group` sind die Fotos an diesem Ort (leer bei einem leeren Kartenpunkt).
-    /// Hat der Ort mehr als ein Foto, gibt es zusätzlich "Gruppenbilder anzeigen…".
+    /// `group` are the photos at this place (empty for an empty map point). If there
+    /// is more than one photo, "Show group photos…" is offered too.
     fn show_context_menu(
         &self,
         x: f64,
@@ -595,30 +585,35 @@ impl PhotoMap {
         show_pin: bool,
         group: Vec<PhotoObject>,
     ) {
-        // Die Hooks nur kurz ausleihen und die Funktionen kopieren (`Rc::clone`),
-        // damit die RefCell nicht gesperrt ist, während fremder Code läuft.
+        // Borrow the hooks only briefly and copy the functions (`Rc::clone`) so the
+        // RefCell is not locked while foreign code runs.
         let (counter, apply) = {
             let hooks = self.hooks.borrow();
             (hooks.target_count.clone(), hooks.apply.clone())
         };
         let count = counter.map_or(0, |f| f());
 
-        let label_apply_coordinates = match count {
-            0 => "Koordinaten übernehmen…".to_string(),
-            1 => "Koordinaten übernehmen… (1 Foto)".to_string(),
-            n => format!("Koordinaten übernehmen… ({n} Fotos)"),
+        let label_apply_coordinates = if count == 0 {
+            tr("Apply coordinates…")
+        } else {
+            ntr_f(
+                "Apply coordinates… ({n} photo)",
+                "Apply coordinates… ({n} photos)",
+                count as u32,
+                &[("n", &count.to_string())],
+            )
         };
 
         let menu = gio::Menu::new();
         menu.append(Some(&label_apply_coordinates), Some("ctx.apply"));
-        // Bei mehr als einem Foto am Ort: die Fotos ansehen. `append` gibt nichts
-        // zurück, deshalb steht hier kein `?` (das gibt es nur bei `Result`/`Option`).
+        // With more than one photo at the place: view the photos. `append` returns
+        // nothing, so there is no `?` here (that only exists for `Result`/`Option`).
         if group.len() > 1 {
-            menu.append(Some("Gruppenbilder anzeigen…"), Some("ctx.group-view"));
+            menu.append(Some(&tr("Show group photos…")), Some("ctx.group-view"));
         }
 
-        // Ohne ausgewählte Fotos ohne GPS gibt es nichts zu übernehmen:
-        // der Eintrag bleibt ausgegraut.
+        // Without selected photos without GPS there is nothing to apply: the entry stays
+        // greyed out.
         let action = gio::SimpleAction::new("apply", None);
         action.set_enabled(count > 0);
         action.connect_activate(move |_, _| {
@@ -627,7 +622,7 @@ impl PhotoMap {
             }
         });
         let view_action = gio::SimpleAction::new("group-view", None);
-        let parent = ObjectExt::downgrade(&self.widget); // schwach: das Menü hängt an der Karte
+        let parent = ObjectExt::downgrade(&self.widget); // weak: the menu hangs on the map
         view_action.connect_activate(move |_, _| {
             if let Some(parent) = parent.upgrade() {
                 group_dialog::show(&parent, &group);
@@ -643,12 +638,12 @@ impl PhotoMap {
         popover.set_halign(gtk::Align::Start);
         popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
         popover.set_parent(&self.widget);
-        // Ein Popover mit `set_parent` muss man selbst wieder lösen. Erst nach
-        // dem Schließen und nicht mittendrin, sonst geht die Aktion verloren.
+        // A popover attached with `set_parent` has to be unparented again. Only after it
+        // closed and not in the middle of it, otherwise the action gets lost.
         let pin = show_pin.then(|| {
             let pin = shumate::Marker::new();
             pin.set_location(coords.0, coords.1);
-            pin.set_hotspot(9.0, 9.0); // Mitte des 18-px-Punkts
+            pin.set_hotspot(9.0, 9.0); // center of the 18 px dot
             let dot = gtk::Box::builder()
                 .width_request(18)
                 .height_request(18)
@@ -669,9 +664,9 @@ impl PhotoMap {
         popover.popup();
     }
 
-    /// Rechtsklick auf einen Marker: Kontextmenü mit der Koordinate dieses
-    /// Markers (`Some`), oder nur "verbrauchen" (`None`, bei unscharfen
-    /// Markern: ihre Position ist nur ein Mittelwert, also keine Quelle).
+    /// Right click on a marker: context menu with the coordinate of this marker
+    /// (`Some`), or just swallow the click (`None`, for fuzzy markers: their position
+    /// is only a mean, so they are no source).
     fn attach_context_menu(
         &self,
         widget: &gtk::Box,
@@ -688,7 +683,7 @@ impl PhotoMap {
                 let (Some(coords), Some(marker)) = (coords, gesture.widget()) else {
                     return;
                 };
-                // Klickposition vom Marker in Koordinaten der Karte umrechnen.
+                // Convert the click position from the marker into map coordinates.
                 let Some(point) = marker
                     .compute_point(&map.widget, &gtk::graphene::Point::new(x as f32, y as f32))
                 else {
@@ -706,14 +701,14 @@ impl PhotoMap {
         widget.add_controller(gesture);
     }
 
-    /// Nimmt die Fotos mit GPS aus dem Modell, gruppiert sie nach 10-m-Zellen
-    /// und zeigt den passenden Kartenausschnitt.
+    /// Takes the photos with GPS from the model, groups them into 10 m cells and
+    /// shows the matching part of the map.
     pub fn show_photos(&self, photos: &gio::ListModel) {
         self.update_photos(photos, true);
     }
 
-    /// Wie `show_photos`, aber ohne den Kartenausschnitt zu verschieben. Für
-    /// Änderungen an einzelnen Fotos (z. B. neu gesetzte Koordinaten).
+    /// Like `show_photos`, but without moving the view. For changes to single photos
+    /// (e.g. newly set coordinates).
     pub fn refresh_photos(&self, photos: &gio::ListModel) {
         self.update_photos(photos, false);
     }
@@ -722,37 +717,35 @@ impl PhotoMap {
         let mut points: Vec<(f64, f64)> = Vec::new();
         let mut gps_photos: Vec<PhotoObject> = Vec::new();
 
-        // Warum nicht `photos.iter::<PhotoObject>()`? Das prüft per `assert!`, ob
-        // der DEKLARIERTE Elementtyp des Modells ein PhotoObject ist. Ein
-        // FlattenListModel deklariert nur "GObject", also Panic, obwohl
-        // tatsächlich nur PhotoObjects drinstecken. Deshalb gehen wir per Index
-        // durch und casten jedes Element einzeln (`None` = falscher Typ).
+        // Why not `photos.iter::<PhotoObject>()`? It asserts that the DECLARED item type
+        // of the model is PhotoObject. A FlattenListModel only declares "GObject", so it
+        // panics although it really only contains PhotoObjects. So we go through it by
+        // index and cast each item (`None` = wrong type).
         for index in 0..photos.n_items() {
             let Some(photo_object) = photos.item(index).and_downcast::<PhotoObject>() else {
                 continue;
             };
 
-            // Fotos ohne GPS überspringen. `let … else { continue }` ist das
-            // Gegenstück zu `if (gps == null) continue;`.
+            // Skip photos without GPS (`let … else { continue }`).
             let Some(position) = photo_object.photo().gps else {
                 continue;
             };
 
-            // Zwei Listen mit gleichem Index: `points[i]` ist die Position von
-            // `gps_photos[i]`. Die Gruppierung kennt nur die Positionen und
-            // liefert Indizes zurück, über die wir wieder an die Fotos kommen.
+            // Two lists with the same index: `points[i]` is the position of `gps_photos[i]`.
+            // The grouping only knows positions and returns indices, through which we get
+            // back to the photos.
             points.push(position);
-            gps_photos.push(photo_object); // `photo_object` wird verschoben
+            gps_photos.push(photo_object); // `photo_object` is moved
         }
 
-        // Stufe 1: feste Zellen von 10 m. Hängt nicht vom Zoom ab und wird
-        // deshalb nur hier berechnet, nicht bei jedem Zoomschritt.
+        // Step 1: fixed cells of 10 m. Does not depend on the zoom and is therefore only
+        // computed here, not on every zoom step.
         let cells: Vec<CellGroup> = grouping::group_by_distance(&points, GROUP_RADIUS_M)
             .into_iter()
             .map(|group| CellGroup {
                 lat: group.lat,
                 lon: group.lon,
-                // `clone()` auf einem GObject kopiert nur den Referenzzähler.
+                // `clone()` on a GObject only copies the reference count.
                 photos: group
                     .members
                     .iter()
@@ -761,7 +754,7 @@ impl PhotoMap {
             })
             .collect();
 
-        // `shown: None` erzwingt, dass `rebuild_markers` wirklich neu baut.
+        // `shown: None` forces `rebuild_markers` to really rebuild.
         self.clear_lines();
         *self.state.borrow_mut() = State {
             cells: Rc::new(cells),
@@ -774,24 +767,23 @@ impl PhotoMap {
         self.rebuild_markers(false);
     }
 
-    /// Stufe 2: Fasst Zellen zusammen, deren Marker sich bei der aktuellen
-    /// Zoomstufe überdecken würden, und baut die Marker neu. Mit `force` auch
-    /// dann, wenn sich die Aufteilung nicht geändert hat.
+    /// Step 2: merges cells whose markers would overlap at the current zoom level and
+    /// rebuilds the markers. With `force` even if the partition did not change.
     fn rebuild_markers(&self, force: bool) {
         let Some(viewport) = self.widget.viewport() else {
             return;
         };
-        // Solange ein Fächer offen ist, bleibt die Karte so, wie er sie gebaut hat.
+        // While a fan is open the map stays the way the fan built it.
         if self.state.borrow().fan.is_some() {
             return;
         }
         let zoom = viewport.zoom_level();
 
-        // Den Zustand nur kurz ausleihen: `Rc::clone` kopiert nur den Zähler,
-        // danach ist die `RefCell` wieder frei.
+        // Borrow the state only briefly: `Rc::clone` only copies the counter, afterwards
+        // the `RefCell` is free again.
         let cells = Rc::clone(&self.state.borrow().cells);
 
-        // Wo stehen die Zellen bei dieser Zoomstufe auf dem Bildschirm?
+        // Where are the cells on screen at this zoom level?
         let pixels: Vec<(f64, f64)> = cells
             .iter()
             .map(|cell| grouping::web_mercator_px(cell.lat, cell.lon, zoom))
@@ -801,10 +793,10 @@ impl PhotoMap {
         {
             let mut state = self.state.borrow_mut();
             if !force && state.shown.as_ref() == Some(&clusters) {
-                return; // Gleiche Aufteilung wie zuvor: nichts zu tun.
+                return; // Same partition as before: nothing to do.
             }
             state.shown = Some(clusters.clone());
-        } // `state` wird hier freigegeben, bevor wir Widgets anfassen
+        } // `state` is released here, before we touch widgets
 
         self.layer.remove_all();
         for cluster in &clusters {
@@ -812,8 +804,8 @@ impl PhotoMap {
         }
     }
 
-    /// Ein Marker für ein Cluster: eine Zelle -> exakter Marker, mehrere ->
-    /// unscharfer Marker, der sich per Doppelklick auflösen lässt.
+    /// A marker for a cluster: one cell -> exact marker, several -> fuzzy marker that
+    /// can be split with a double click.
     fn add_cluster_marker(&self, cells: &[CellGroup], cluster: &[usize]) {
         let members: Vec<&CellGroup> = cluster.iter().map(|&i| &cells[i]).collect();
         let preferred = self.state.borrow().preferred.clone();
@@ -823,19 +815,16 @@ impl PhotoMap {
         );
         let panel = common_panel(&photos);
 
-        // Das Vorschaubild ist das erste Foto, von dem sich ein Thumbnail laden
-        // lässt. Es kommt im Hintergrund nach (`fill_picture`), der Marker steht
-        // sofort da.
+        // The thumbnail is the first photo that can be loaded. It arrives in the
+        // background (`fill_picture`), the marker is there right away.
         let marker = shumate::Marker::new();
         marker.set_tooltip_text(Some(&tooltip(&photos)));
 
-        // Muster auf einem Slice: Passt es auf "genau ein Element", ist es
-        // eine einzelne Zelle.
+        // Slice pattern: if it matches "exactly one element", it is a single cell.
         if let [cell] = members.as_slice() {
             marker.set_location(cell.lat, cell.lon);
-            // Hotspot = der Pixel des Markers, der auf der Koordinate liegt.
-            // Ohne Angabe wird das Widget zentriert. Wir wollen die Spitze
-            // ganz links oben: (0, 0).
+            // Hotspot = the pixel of the marker that lies on the coordinate. Without it the
+            // widget is centered. We want the tip at the far top left: (0, 0).
             marker.set_hotspot(0.0, 0.0);
             let (widget, picture) =
                 group_widget_with_picture(None, photos.len(), MarkerKind::Exact, panel);
@@ -843,7 +832,7 @@ impl PhotoMap {
             self.attach_context_menu(&widget, Some((cell.lat, cell.lon)), cell.photos.clone());
             marker.set_child(Some(&widget));
         } else {
-            // Mittelpunkt, gewichtet nach der Zahl der Fotos je Zelle.
+            // Center, weighted by the number of photos per cell.
             let total = photos.len() as f64;
             let weighted = |value: fn(&CellGroup) -> f64| {
                 members
@@ -855,7 +844,7 @@ impl PhotoMap {
             let center = (weighted(|c| c.lat), weighted(|c| c.lon));
 
             marker.set_location(center.0, center.1);
-            // Gleicher Anker wie beim exakten Marker: obere linke Ecke des Widgets.
+            // Same anchor as the exact marker: the top left corner of the widget.
             marker.set_hotspot(0.0, 0.0);
 
             let kind = if self.fan_blocked(members.len(), center.0) {
@@ -866,7 +855,7 @@ impl PhotoMap {
             let (widget, picture) = group_widget_with_picture(None, photos.len(), kind, panel);
             fill_picture(&picture, &photos);
             if kind == MarkerKind::MergedNeedsZoom {
-                // Mauszeiger als Lupe.
+                // Mouse pointer as a magnifier.
                 widget.set_cursor_from_name(Some("zoom-in"));
             }
             let positions = members.iter().map(|c| (c.lat, c.lon)).collect();
@@ -878,10 +867,10 @@ impl PhotoMap {
         self.layer.add_marker(&marker);
     }
 
-    /// Klicks auf einen unscharfen Marker. Doppelklick: so weit hineinzoomen,
-    /// bis sich seine Zellen nicht mehr überdecken. Einzelklick: auffächern, aber
-    /// erst nach kurzer Wartezeit, damit ein Doppelklick nicht vorher den Marker
-    /// wegräumt. Bei großem Maßstab nur bis `FAN_MAX_CELLS` Untergruppen.
+    /// Clicks on a fuzzy marker. Double click: zoom in until its cells no longer
+    /// overlap. Single click: fan out, but only after a short wait so that a double
+    /// click does not remove the marker first. At large scales only up to
+    /// `FAN_MAX_CELLS` subgroups.
     fn on_merged_click(
         &self,
         widget: &gtk::Box,
@@ -895,8 +884,8 @@ impl PhotoMap {
             #[weak]
             map,
             move |gesture, n_press, _x, _y| {
-                // Dem Ereignis sagen, dass wir es behandeln. Sonst reagiert
-                // zusätzlich die Karte selbst (Doppelklick-Zoom, Fächer schließen).
+                // Tell the event that we handle it. Otherwise the map reacts as well
+                // (double-click zoom, closing the fan).
                 gesture.set_state(gtk::EventSequenceState::Claimed);
 
                 let generation = {
@@ -917,8 +906,8 @@ impl PhotoMap {
                             #[weak]
                             map,
                             move || {
-                                // Inzwischen ein weiterer Klick? Dann ist das
-                                // ein Doppelklick, und der hat Vorrang.
+                                // Another click in the meantime? Then this is a double click, which takes
+                                // precedence.
                                 if map.state.borrow().click_generation == generation {
                                     map.open_fan(cluster);
                                 }
@@ -931,8 +920,8 @@ impl PhotoMap {
         widget.add_controller(gesture);
     }
 
-    /// Die Zoomstufe hat sich geändert: ein offener Fächer passt nicht mehr
-    /// (seine Pixelabstände stimmen nur für die alte Stufe) und wird geschlossen.
+    /// The zoom level changed: an open fan no longer fits (its pixel distances are
+    /// only right for the old level) and is closed.
     fn on_zoom_changed(&self) {
         let was_open = self.state.borrow_mut().fan.take().is_some();
         if was_open {
@@ -954,10 +943,9 @@ impl PhotoMap {
         }
     }
 
-    /// Fächert die Zellen eines unscharfen Markers auf einem Kreis um dessen
-    /// Mittelpunkt auf. Alle anderen Marker verschwinden. Jede Zelle ist ein
-    /// exakter Marker, mit einer Linie zu ihrer echten Koordinate (dort sitzt
-    /// ein blauer Punkt).
+    /// Fans out the cells of a fuzzy marker on a circle around its center. All other
+    /// markers disappear. Every cell is an exact marker with a line to its real
+    /// coordinate (where a blue dot sits).
     fn open_fan(&self, cluster: Vec<usize>) {
         let Some(viewport) = self.widget.viewport() else {
             return;
@@ -976,15 +964,15 @@ impl PhotoMap {
             .map(|c| grouping::web_mercator_px(c.lat, c.lon, zoom))
             .collect();
 
-        // Mittelpunkt des Fächers: der Schwerpunkt der echten Positionen.
+        // Center of the fan: the centroid of the real positions.
         let n = pixels.len() as f64;
         let hub = (
             pixels.iter().map(|p| p.0).sum::<f64>() / n,
             pixels.iter().map(|p| p.1).sum::<f64>() / n,
         );
 
-        // Plätze auf dem Kreis (Versätze zum Mittelpunkt). Jede Zelle bekommt den
-        // Platz in ihrer Richtung, damit sich die Linien nicht kreuzen.
+        // Slots on the circle (offsets from the center). Every cell gets the slot in its
+        // direction so the lines do not cross.
         let slots = grouping::fan_layout(members.len(), FAN_SPACING_PX);
         let directions: Vec<(f64, f64)> =
             pixels.iter().map(|p| (p.0 - hub.0, p.1 - hub.1)).collect();
@@ -993,8 +981,8 @@ impl PhotoMap {
         self.layer.remove_all();
         let half = f64::from(MARKER_WIDTH) / 2.0;
 
-        // Zuerst die Linien: Sie gehören UNTER die Marker. Deshalb stehen ihre
-        // Ebenen hinter der Marker-Ebene. Sie enden in der Mitte des Thumbnails.
+        // The lines first: they belong BELOW the markers, so their layers sit behind the
+        // marker layer. They end in the middle of the thumbnail.
         let mut centers = Vec::new();
         for (cell, &slot) in members.iter().zip(&assigned) {
             let center_px = (hub.0 + slots[slot].0, hub.1 + slots[slot].1);
@@ -1010,7 +998,7 @@ impl PhotoMap {
             self.lines.borrow_mut().push(line);
         }
 
-        // Dann die Thumbnails, mit dem Hotspot in ihrer Mitte.
+        // Then the thumbnails, with the hotspot in their center.
         for (cell, &(lat, lon)) in members.iter().zip(&centers) {
             let photos = preferred_first(cell.photos.iter().collect(), preferred.as_ref());
             let marker = shumate::Marker::new();
@@ -1024,20 +1012,19 @@ impl PhotoMap {
                 common_panel(&photos),
             );
             fill_picture(&picture, &photos);
-            // Klicks verbrauchen, damit die Karte darunter den Fächer nicht schließt.
+            // Swallow clicks so the map below does not close the fan.
             let swallow = gtk::GestureClick::new();
             swallow.connect_pressed(|gesture, _, _, _| {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
             });
             widget.add_controller(swallow);
-            // Die echte Koordinate der Zelle, nicht der Platz im Fächer.
+            // The real coordinate of the cell, not the slot in the fan.
             self.attach_context_menu(&widget, Some((cell.lat, cell.lon)), cell.photos.clone());
             marker.set_child(Some(&widget));
             self.layer.add_marker(&marker);
         }
 
-        // Zuletzt die Punkte auf den echten Koordinaten, damit kein Thumbnail
-        // sie verdeckt.
+        // Finally the dots on the real coordinates, so no thumbnail covers them.
         for cell in &members {
             let dot = shumate::Marker::new();
             dot.set_location(cell.lat, cell.lon);
@@ -1054,20 +1041,20 @@ impl PhotoMap {
         self.widget.grab_focus();
     }
 
-    /// Ist das Auffächern gesperrt? Bei großem Maßstab und zu vielen Untergruppen.
+    /// Is fanning out blocked? At large scales with too many subgroups.
     fn fan_blocked(&self, cell_count: usize, lat: f64) -> bool {
         cell_count > FAN_MAX_CELLS && self.meters_per_pixel(lat) >= FAN_LIMIT_FROM_M_PER_PX
     }
 
-    /// Wie viele Meter ein Bildschirmpixel auf Höhe der Breite `lat` zeigt.
+    /// How many meters one screen pixel shows at latitude `lat`.
     fn meters_per_pixel(&self, lat: f64) -> f64 {
         let zoom = self.widget.viewport().map_or(0.0, |v| v.zoom_level());
-        // Erdumfang / (256 px * 2^zoom), in Ost-West-Richtung mit cos(Breite) gestaucht.
+        // Earth circumference / (256 px * 2^zoom), compressed east-west by cos(lat).
         40_075_016.686 * lat.to_radians().cos() / (256.0 * 2f64.powf(zoom))
     }
 
-    /// Die nächste ganze Zoomstufe, auf der sich die Positionen nicht mehr
-    /// überdecken. `None`, wenn das selbst auf der höchsten Stufe nicht klappt.
+    /// The next whole zoom level at which the positions no longer overlap. `None` if
+    /// that does not work even at the highest level.
     fn separation_zoom(&self, positions: &[(f64, f64)]) -> Option<f64> {
         let viewport = self.widget.viewport()?;
         let max = f64::from(viewport.max_zoom_level());
@@ -1085,8 +1072,7 @@ impl PhotoMap {
         None
     }
 
-    /// Zoomt so weit hinein, dass sich die Positionen trennen, sonst bis zur
-    /// höchsten Stufe.
+    /// Zooms in until the positions separate, otherwise up to the highest level.
     fn zoom_to_separate(&self, positions: &[(f64, f64)], center: (f64, f64)) {
         let (Some(viewport), Some(map)) = (self.widget.viewport(), self.widget.map()) else {
             return;
@@ -1097,15 +1083,15 @@ impl PhotoMap {
         map.go_to_full(center.0, center.1, target);
     }
 
-    /// Zeigt den Kartenausschnitt, in dem alle Punkte samt ihrer Marker
-    /// sichtbar sind, so groß wie möglich.
+    /// Shows the part of the map in which all points including their markers are
+    /// visible, as large as possible.
     fn fit_to(&self, points: &[(f64, f64)]) {
         let (Some(viewport), Some(map)) = (self.widget.viewport(), self.widget.map()) else {
             return;
         };
 
-        // Tatsächliche Größe der Karte. Ist sie noch nicht bekannt (Fenster noch
-        // nicht gezeichnet), nehmen wir eine übliche Größe an.
+        // Actual size of the map. If it is not known yet (window not drawn), assume a
+        // usual size.
         let width = if self.widget.width() > 100 {
             self.widget.width()
         } else {
@@ -1124,8 +1110,8 @@ impl PhotoMap {
             extra_right: f64::from(EXACT_WIDTH),
             extra_below: f64::from(MARKER_WIDTH),
             min_zoom: 2.0,
-            // Ein einzelner Ort: nicht bis zur höchsten Stufe, ein Haus und ein
-            // paar Straßen drumherum genügen.
+            // A single place: not up to the highest level, a house and a few streets around
+            // it are enough.
             max_zoom: f64::from(viewport.max_zoom_level()).min(16.0),
         };
 
@@ -1140,12 +1126,12 @@ impl PhotoMap {
 mod tests {
     use super::*;
 
-    /// Ein künstliches Bild, absichtlich groß und nicht quadratisch.
+    /// An artificial image, deliberately large and not square.
     fn big_texture() -> gdk::MemoryTexture {
         let mut pixels = Vec::with_capacity(256 * 170 * 4);
         for y in 0..170u32 {
             for x in 0..256u32 {
-                // Ein Farbverlauf, damit man in der Vorschau etwas sieht.
+                // A color gradient, so there is something to see in the preview.
                 pixels.extend_from_slice(&[(x as u8), 120, (y as u8).saturating_mul(2), 255]);
             }
         }
@@ -1154,20 +1140,20 @@ mod tests {
     }
 
     fn measure(widget: &gtk::Box) -> (i32, i32) {
-        // `measure` liefert (Minimum, Natürlich, …).
+        // `measure` returns (minimum, natural, …).
         let (_, width, _, _) = widget.measure(gtk::Orientation::Horizontal, -1);
         let (_, height, _, _) = widget.measure(gtk::Orientation::Vertical, -1);
         (width, height)
     }
 
-    /// Die Marker-Ebene fragt die NATÜRLICHE Größe des Widgets ab. Ein `Picture`
-    /// meldet dafür die Größe seines Bildes. Ohne Gegenmaßnahme wäre der Marker
-    /// also so groß wie das Thumbnail und nicht so groß wie `MARKER_PX`.
+    /// The marker layer asks for the NATURAL size of the widget. A `Picture` reports
+    /// the size of its image. Without countermeasures the marker would be as large as
+    /// the thumbnail and not as large as `MARKER_PX`.
     ///
-    /// GTK braucht eine Anzeige: `xvfb-run -a cargo test`.
+    /// GTK needs a display: `xvfb-run -a cargo test`.
     fn marker_size_does_not_depend_on_thumbnail_size() {
-        // Der Innenabstand des Rahmens kommt aus dem CSS. Ohne es wäre der
-        // Marker 4 Pixel kleiner als in der App.
+        // The padding of the frame comes from the CSS. Without it the marker would be
+        // smaller than in the app.
         install_marker_css();
 
         let texture = big_texture();
@@ -1175,29 +1161,29 @@ mod tests {
         let exact = group_widget(Some(texture.upcast_ref()), 3, MarkerKind::Exact);
         assert_eq!(measure(&exact), (EXACT_WIDTH, MARKER_WIDTH));
 
-        // Unscharfe Marker haben keine Spitze, aber genau dieselbe Größe: nur so
-        // sitzt der Rahmen bei gleichem Hotspot an derselben Stelle.
+        // Fuzzy markers have no tip but exactly the same size: only then does the frame
+        // sit at the same place with the same hotspot.
         let merged = group_widget(Some(texture.upcast_ref()), 3, MarkerKind::Merged);
         assert_eq!(measure(&merged), (EXACT_WIDTH, MARKER_WIDTH));
         let hint = group_widget(Some(texture.upcast_ref()), 3, MarkerKind::MergedNeedsZoom);
         assert_eq!(measure(&hint), (EXACT_WIDTH, MARKER_WIDTH));
 
-        // Im Fächer: nur der Rahmen, Hotspot in der Mitte.
+        // In the fan: only the frame, hotspot in the center.
         let fanned = group_widget(Some(texture.upcast_ref()), 3, MarkerKind::Fanned);
         assert_eq!(measure(&fanned), (MARKER_WIDTH, MARKER_WIDTH));
     }
 
-    /// GTK lässt sich nur in EINEM Thread starten, und Tests laufen jeder in
-    /// einem eigenen Thread. Alle Tests, die GTK brauchen, hängen deshalb in
-    /// diesem einen Test hintereinander.
+    /// GTK can only be started in ONE thread, and every test runs in its own thread.
+    /// All tests that need GTK are therefore run one after another inside this single
+    /// test.
     #[test]
     fn gtk_marker_tests() {
-        gtk::init().expect("GTK braucht eine Anzeige (xvfb-run -a cargo test)");
+        gtk::init().expect("GTK needs a display (xvfb-run -a cargo test)");
         marker_size_does_not_depend_on_thumbnail_size();
         marker_frames_carry_the_panel_class();
     }
 
-    /// Alle Widgets unterhalb von `widget`, die die CSS-Klasse tragen.
+    /// All widgets below `widget` that carry the CSS class.
     fn count_with_class(widget: &gtk::Widget, class: &str) -> usize {
         let own = usize::from(widget.has_css_class(class));
         let mut below = 0;
@@ -1220,25 +1206,25 @@ mod tests {
         object
     }
 
-    /// Die Panel-Farbe muss bis zum Rahmen des Markers durchkommen: Foto ->
-    /// Panel -> Klasse am Rahmen. Gemischte Gruppen bleiben neutral.
+    /// The panel color must make it all the way to the marker frame: photo -> panel
+    /// -> class on the frame. Mixed groups stay neutral.
     fn marker_frames_carry_the_panel_class() {
         let map = PhotoMap::new();
 
         let store = gio::ListStore::new::<PhotoObject>();
-        // Zwei weit entfernte Orte: einer nur aus Panel 0, einer nur aus Panel 1.
+        // Two places far apart: one only from panel 0, one only from panel 1.
         store.append(&photo_at(0, 52.0, 9.0, "a.jpg"));
         store.append(&photo_at(1, 48.0, 11.0, "b.jpg"));
         map.show_photos(store.upcast_ref());
-        // Der Kartenflug braucht eine laufende Ereignisschleife. Im Test setzen wir
-        // den Zoom selbst, sodass sich die zwei Orte nicht verschmelzen.
+        // The map flight needs a running event loop. In the test we set the zoom
+        // ourselves so that the two places do not merge.
         map.widget.viewport().unwrap().set_zoom_level(10.0);
         let layer: gtk::Widget = map.layer.clone().upcast();
         assert_eq!(count_with_class(&layer, "photo-marker-frame"), 2);
-        assert_eq!(count_with_class(&layer, "panel-0"), 2); // Rahmen + Spitze
+        assert_eq!(count_with_class(&layer, "panel-0"), 2); // frame + tip
         assert_eq!(count_with_class(&layer, "panel-1"), 2);
 
-        // Ein Ort mit Fotos aus BEIDEN Panels: weißer Rahmen.
+        // One place with photos from BOTH panels: white frame.
         let mixed = gio::ListStore::new::<PhotoObject>();
         mixed.append(&photo_at(0, 52.0, 9.0, "c.jpg"));
         mixed.append(&photo_at(1, 52.0, 9.0, "d.jpg"));
@@ -1248,16 +1234,16 @@ mod tests {
         assert_eq!(count_with_class(&layer, "panel-1"), 0);
     }
 
-    /// Kein echter Test, sondern ein Vorschaubild der Marker, damit man das
-    /// Aussehen prüfen kann, ohne die App zu starten:
+    /// Not a real test but a preview image of the markers, to check the look without
+    /// starting the app:
     /// `PREVIEW_PNG=/tmp/marker.png xvfb-run -a cargo test render_marker_preview -- --ignored`
     #[test]
-    #[ignore = "erzeugt nur ein Vorschaubild"]
+    #[ignore = "only creates a preview image"]
     fn render_marker_preview() {
         let Ok(out) = std::env::var("PREVIEW_PNG") else {
             return;
         };
-        gtk::init().expect("GTK braucht eine Anzeige");
+        gtk::init().expect("GTK needs a display");
         install_marker_css();
 
         let texture = big_texture();
@@ -1269,7 +1255,7 @@ mod tests {
             .margin_end(20)
             .valign(gtk::Align::End)
             .build();
-        // Die Panel-Farben wie in der App.
+        // The panel colors as in the app.
         let settings = crate::settings::Settings::load_from(
             std::env::temp_dir().join("geotagging-preview-settings.ini"),
         );
@@ -1291,7 +1277,7 @@ mod tests {
             .build();
         window.present();
 
-        // Ereignisschleife kurz laufen lassen, damit das Fenster gezeichnet wird.
+        // Run the event loop briefly so the window gets drawn.
         let context = glib::MainContext::default();
         for _ in 0..60 {
             while context.iteration(false) {}
@@ -1301,7 +1287,7 @@ mod tests {
         let paintable = gtk::WidgetPaintable::new(Some(&window));
         let snapshot = gtk::Snapshot::new();
         paintable.snapshot(&snapshot, 360.0, 150.0);
-        let node = snapshot.to_node().expect("etwas gezeichnet");
+        let node = snapshot.to_node().expect("something was drawn");
         let renderer = window
             .native()
             .and_then(|n| n.renderer())
@@ -1309,6 +1295,6 @@ mod tests {
         renderer
             .render_texture(&node, None)
             .save_to_png(&out)
-            .expect("PNG schreiben");
+            .expect("write PNG");
     }
 }

@@ -1,14 +1,17 @@
-// Vorübergehend: Photo und find_jpegs werden erst in den nächsten Schritten
-// benutzt. Ohne diese Zeile meldet der Compiler sie als "unused".
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
+// Temporary: silences "unused" warnings while parts of the code are not used yet.
 #![allow(dead_code)]
 
 mod apply_dialog;
 mod gps_writer;
 mod group_dialog;
 mod grouping;
+mod i18n;
 mod locate;
 mod map_view;
-mod photo; // bindet src/photo.rs als Modul ein (Java: Package/Klasse)
+mod photo;
 mod photo_object;
 mod photo_panel;
 mod preferences;
@@ -24,36 +27,34 @@ use gtk::{gio, glib};
 
 const APP_ID: &str = "net.cylancer.Geotagging";
 
-/// Java: public static void main(String[] args)
-///
-/// `glib::ExitCode` ist der Rückgabewert der GTK-Hauptschleife (Exit-Code
-/// des Prozesses). `main` darf in Rust etwas zurückgeben.
+/// `glib::ExitCode` is the return value of the GTK main loop (the exit code of
+/// the process).
 fn main() -> glib::ExitCode {
+    // Set up the language before the first translated text is needed.
+    i18n::init();
+
     let app = adw::Application::builder().application_id(APP_ID).build();
 
-    // Java: app.addActivateListener(a -> buildUi(a));
-    //
-    // `connect_activate` bekommt einen Closure (Lambda). `build_ui` ist eine
-    // normale Funktion, und Rust erlaubt es, sie direkt als Callback zu
-    // übergeben, weil ihre Signatur `Fn(&Application)` passt.
+    // `connect_activate` takes a closure. `build_ui` is an ordinary function, and
+    // Rust allows passing it directly as the callback because its signature matches.
     app.connect_activate(build_ui);
 
     app.run()
 }
 
 fn build_ui(app: &adw::Application) {
-    // Einstellungen laden (und die Panel-Farben als CSS bereitstellen), bevor
-    // Panels und Karte gebaut werden.
+    // Load the settings (and provide the panel colors as CSS) before panels and map
+    // are built.
     let settings = settings::Settings::load();
 
-    // --- CENTER: die Karte ---
+    // --- CENTER: the map ---
     let map = map_view::PhotoMap::new();
 
-    // --- WEST und EAST: zwei unabhängige Foto-Panels ---
+    // --- WEST and EAST: two independent photo panels ---
     let west = photo_panel::photo_panel(0);
     let east = photo_panel::photo_panel(1);
 
-    // Klick auf ein Foto im Panel: Karte darauf zentrieren.
+    // A click on a photo in a panel centers the map on it.
     for panel in [&west, &east] {
         panel.connect_photo_clicked(clone!(
             #[weak]
@@ -62,26 +63,24 @@ fn build_ui(app: &adw::Application) {
         ));
     }
 
-    // Die Karte soll die Fotos BEIDER Panels zeigen. Statt an zwei Modellen
-    // zu lauschen, legen wir sie zu einem zusammen:
-    //   ListStore (enthält die beiden Stores)  ->  FlattenListModel (eine Liste)
-    // Das FlattenListModel meldet jede Änderung in einem der beiden Stores
-    // weiter. So gibt es nur EINEN Listener, und keine zwei Stores, die sich
-    // gegenseitig festhalten (Referenzzyklus).
+    // The map should show the photos of BOTH panels. Instead of listening to two
+    // models, we combine them into one:
+    //   ListStore (holds the two stores)  ->  FlattenListModel (one list)
+    // The FlattenListModel forwards every change in either store. So there is only
+    // ONE listener, and no two stores that keep each other alive (reference cycle).
     let sources = gio::ListStore::new::<gio::ListStore>();
     sources.append(&west.store);
     sources.append(&east.store);
     let all_photos = gtk::FlattenListModel::new(Some(sources));
 
-    // `#[weak]` an einem Widget (die Karte) im Closure, den ein anderes Objekt
-    // (das Modell) hält: das Modell soll die Karte nicht am Leben halten.
+    // `#[weak]` on a widget (the map) in a closure held by another object (the
+    // model): the model should not keep the map alive.
     //
-    // Beim Laden eines Ordners kommen die Fotos häppchenweise. Die Karte soll
-    // erst reagieren, wenn eine Weile nichts mehr dazugekommen ist (Entprellen,
-    // "debounce"): Jede Änderung zählt hoch und startet einen Timer, und nur der
-    // Timer der LETZTEN Änderung führt etwas aus. So wird der Kartenausschnitt
-    // einmal am Ende gesetzt und nicht ständig verschoben. Das ständige
-    // Verschieben bricht laufende Kachel-Anfragen ab (leere oder unscharfe Karte).
+    // When a folder is loaded the photos arrive in chunks. The map should only react
+    // once nothing has been added for a while (debounce): every change increments a
+    // counter and starts a timer, and only the timer of the LAST change does
+    // anything. So the view is set once at the end instead of being moved constantly,
+    // which would abort running tile requests (empty or blurry map).
     let change_counter = Rc::new(Cell::new(0u32));
     all_photos.connect_items_changed(clone!(
         #[weak]
@@ -98,7 +97,7 @@ fn build_ui(app: &adw::Application) {
                     #[weak]
                     map,
                     move || {
-                        // Danach kam noch eine Änderung: deren Timer ist zuständig.
+                        // Another change came in after this one: its timer is responsible.
                         if change_counter.get() == this_change {
                             map.show_photos(model.upcast_ref());
                         }
@@ -108,22 +107,20 @@ fn build_ui(app: &adw::Application) {
         }
     ));
 
-    // Wem gehört `all_photos`? Bisher nur dieser Variable, und die endet mit
-    // der Funktion. In Java hielte der GC das Objekt, solange der Listener
-    // darauf zeigt. Rust gibt es am Ende des Blocks frei, und die Karte würde
-    // nie mehr aktualisiert. Deshalb hängen wir das Modell an die Karte: der
-    // Closure besitzt es, und der Closure lebt so lange wie das Widget.
-    // (Die Zeile im Closure ist nötig, damit er `all_photos` überhaupt benutzt
-    // und damit mitnimmt.)
+    // Who owns `all_photos`? So far only this variable, which ends with the
+    // function. Rust would drop the model at the end of the block and the map would
+    // never be updated again. So we tie the model to the map: the closure owns it,
+    // and the closure lives as long as the widget. (The line in the closure is needed
+    // so that it uses `all_photos` at all and therefore captures it.)
     let keep_alive = all_photos.clone();
     map.widget().connect_destroy(move |_| {
         let _keep_alive = &keep_alive;
     });
 
-    // Ziele für "Koordinaten übernehmen": die ausgewählten Fotos ohne GPS aus
-    // beiden Panels. Die Karte kennt die Panels nicht, sie fragt nur nach der
-    // Zahl. Jeder Closure besitzt Kopien der Auswahl-Objekte (`clone()` kopiert
-    // nur die Referenz).
+    // Targets for "apply coordinates": the selected photos without GPS from both
+    // panels. The map does not know the panels, it only asks for the number. Every
+    // closure owns clones of the selection objects (`clone()` only copies the
+    // reference).
     let count_targets = {
         let (west, east) = (west.selection.clone(), east.selection.clone());
         move || {
@@ -133,16 +130,21 @@ fn build_ui(app: &adw::Application) {
     };
     map.set_target_counter(count_targets.clone());
 
-    // Anzeige in der Kopfleiste, wie viele Fotos gerade Ziel wären.
+    // Indicator in the header bar: how many photos would currently be targets.
     let target_label = gtk::Label::builder().css_classes(["dim-label"]).build();
     let update_label = {
         let (label, count) = (target_label.clone(), count_targets);
         move || {
             let n = count();
-            label.set_text(&match n {
-                0 => "Keine Fotos ohne GPS ausgewählt".to_string(),
-                1 => "1 Foto ohne GPS ausgewählt".to_string(),
-                n => format!("{n} Fotos ohne GPS ausgewählt"),
+            label.set_text(&if n == 0 {
+                i18n::tr("No photos without GPS selected")
+            } else {
+                i18n::ntr_f(
+                    "{n} photo without GPS selected",
+                    "{n} photos without GPS selected",
+                    n as u32,
+                    &[("n", &n.to_string())],
+                )
             });
         }
     };
@@ -152,8 +154,8 @@ fn build_ui(app: &adw::Application) {
         selection.connect_selection_changed(move |_, _, _| update_label());
     }
 
-    // "Koordinaten übernehmen…": erst den Bestätigungsdialog zeigen, bei
-    // "Übernehmen" in die Dateien schreiben.
+    // "Apply coordinates…": first show the confirmation dialog, on "Apply" write
+    // into the files.
     map.connect_apply_coordinates(clone!(
         #[weak]
         map,
@@ -183,9 +185,8 @@ fn build_ui(app: &adw::Application) {
                 parent,
                 move |photos: &[photo_object::PhotoObject], lat: f64, lon: f64| {
                     write_coordinates(&parent, photos, lat, lon);
-                    // Marker neu aufbauen (ohne die Karte zu verschieben) und
-                    // die Zahl der Ziele in der Kopfleiste neu berechnen. Das
-                    // GPS-Symbol im Panel aktualisiert sich selbst.
+                    // Rebuild the markers (without moving the map) and recompute the number of
+                    // targets in the header bar. The GPS symbol in the panel updates itself.
                     map.refresh_photos(all_photos.upcast_ref());
                     update_label();
                 }
@@ -194,10 +195,10 @@ fn build_ui(app: &adw::Application) {
         }
     ));
 
-    // BorderLayout gibt es nicht. Stattdessen verschachteln wir zwei
-    // SplitViews: innen (Karte + rechtes Panel), außen (+ linkes Panel).
+    // There is no BorderLayout. Instead we nest two split views: inner (map + right
+    // panel), outer (+ left panel).
     let east_split = adw::OverlaySplitView::builder()
-        .sidebar_position(gtk::PackType::End) // Sidebar rechts statt links
+        .sidebar_position(gtk::PackType::End) // sidebar on the right instead of the left
         .sidebar(&east.widget)
         .content(map.widget())
         .min_sidebar_width(320.0)
@@ -211,11 +212,11 @@ fn build_ui(app: &adw::Application) {
         .max_sidebar_width(480.0)
         .build();
 
-    // Kopfleiste mit je einem Schalter pro Seitenleiste
+    // Header bar with one toggle per sidebar.
     let header = adw::HeaderBar::new();
-    // Hauptmenü rechts in der Kopfleiste.
+    // Main menu on the right of the header bar.
     let menu = gio::Menu::new();
-    menu.append(Some("Einstellungen"), Some("app.preferences"));
+    menu.append(Some(&i18n::tr("Preferences")), Some("app.preferences"));
     let menu_button = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .menu_model(&menu)
@@ -238,7 +239,7 @@ fn build_ui(app: &adw::Application) {
         .content(&toolbar)
         .build();
 
-    // Einstellungen: Aktion `app.preferences` (Menü und Strg+Komma).
+    // Settings: action `app.preferences` (menu and Ctrl+comma).
     let preferences = gio::SimpleAction::new("preferences", None);
     preferences.connect_activate(clone!(
         #[weak]
@@ -252,8 +253,8 @@ fn build_ui(app: &adw::Application) {
 
     window.present();
 
-    // Startansicht, solange kein Ordner gewählt ist: erst grob nach der Zeitzone
-    // (400 km breit), dann genauer, sobald das System den Standort verrät (100 km).
+    // Start view while no folder is chosen: first roughly by time zone (400 km
+    // wide), then more precisely once the system reveals the location (100 km).
     let (lat, lon) = locate::timezone_position();
     map.show_start_view(lat, lon, 400.0);
     glib::spawn_future_local(clone!(
@@ -269,9 +270,9 @@ fn build_ui(app: &adw::Application) {
     ));
 }
 
-/// Schreibt die Koordinate in alle Fotos. Gelingt es, merkt sich das
-/// `PhotoObject` die Position. Misslingt es bei einzelnen, zeigt ein Dialog
-/// welche und warum. Die anderen sind trotzdem geschrieben.
+/// Writes the coordinate into all photos. On success the `PhotoObject` remembers
+/// the position. If some fail, a dialog lists which ones and why. The others are
+/// written anyway.
 fn write_coordinates(
     parent: &impl IsA<gtk::Widget>,
     photos: &[photo_object::PhotoObject],
@@ -280,7 +281,7 @@ fn write_coordinates(
 ) {
     let mut failures: Vec<String> = Vec::new();
     for photo in photos {
-        // Das geliehene `Ref` muss vor `set_gps` wieder weg sein: Pfad kopieren.
+        // The borrowed `Ref` must be gone before `set_gps`: copy the path.
         let path = photo.photo().path.clone();
         match gps_writer::write_gps(&path, lat, lon) {
             Ok(()) => photo.set_gps(lat, lon),
@@ -290,15 +291,15 @@ fn write_coordinates(
 
     if !failures.is_empty() {
         let dialog = adw::AlertDialog::builder()
-            .heading("Nicht alle Fotos konnten geschrieben werden")
+            .heading(i18n::tr("Not all photos could be written"))
             .body(failures.join("\n"))
             .build();
-        dialog.add_response("ok", "OK");
+        dialog.add_response("ok", &i18n::tr("OK"));
         dialog.present(Some(parent));
     }
 }
 
-/// Ein Platzhalter, bis die echten Widgets existieren.
+/// A placeholder until the real widgets exist.
 fn placeholder(title: &str, icon: &str) -> adw::StatusPage {
     adw::StatusPage::builder()
         .title(title)
@@ -306,12 +307,12 @@ fn placeholder(title: &str, icon: &str) -> adw::StatusPage {
         .build()
 }
 
-/// Ein Schalter, der die Seitenleiste ein- und ausblendet.
+/// A toggle button that shows and hides the sidebar.
 fn sidebar_toggle(split: &adw::OverlaySplitView, icon: &str) -> gtk::ToggleButton {
     let button = gtk::ToggleButton::builder().icon_name(icon).build();
 
-    // Property-Binding: "show-sidebar" des SplitViews und "active" des Buttons
-    // bleiben in beide Richtungen gleich. Kein Listener nötig.
+    // Property binding: "show-sidebar" of the split view and "active" of the button
+    // stay equal in both directions. No listener needed.
     split
         .bind_property("show-sidebar", &button, "active")
         .bidirectional()

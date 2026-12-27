@@ -1,15 +1,18 @@
-//! Schreibt GPS-Koordinaten in die EXIF-Daten einer Bilddatei (über gexiv2).
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
+//! Writes GPS coordinates into the EXIF data of an image file (via gexiv2).
 
 use std::path::Path;
 
-/// Schreibt Breite und Länge (Dezimalgrad) in die Datei. Andere Metadaten
-/// bleiben erhalten. Fehler kommen als lesbarer Text zurück.
+/// Writes latitude and longitude (decimal degrees) into the file. Other
+/// metadata is preserved. Errors are returned as readable text.
 pub fn write_gps(path: &Path, lat: f64, lon: f64) -> Result<(), String> {
     let meta = rexiv2::Metadata::new_from_path(path).map_err(|e| e.to_string())?;
 
-    // gexiv2 verlangt eine Höhe. Wir kennen keine und schreiben deshalb
-    // 0 und löschen die Höhen-Tags gleich wieder, sonst steht dort eine
-    // erfundene "Höhe 0 m".
+    // gexiv2 insists on an altitude. We do not know one, so we write 0 and delete
+    // the altitude tags again right away; otherwise an invented "altitude 0 m"
+    // would be stored.
     meta.set_gps_info(&rexiv2::GpsInfo {
         longitude: lon,
         latitude: lat,
@@ -34,14 +37,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.jpg");
 
-        // Ein winziges JPEG ohne Metadaten.
+        // A tiny JPEG without metadata.
         let pixbuf = gdk_pixbuf::Pixbuf::new(gdk_pixbuf::Colorspace::Rgb, false, 8, 16, 16).unwrap();
         pixbuf.savev(&path, "jpeg", &[]).unwrap();
         assert_eq!(Photo::load(path.clone()).gps, None);
 
         write_gps(&path, 52.3948, -9.6346).unwrap();
 
-        let (lat, lon) = Photo::load(path.clone()).gps.expect("GPS gelesen");
+        let (lat, lon) = Photo::load(path.clone()).gps.expect("GPS read");
         assert!((lat - 52.3948).abs() < 1e-4, "lat = {lat}");
         assert!((lon + 9.6346).abs() < 1e-4, "lon = {lon}");
 

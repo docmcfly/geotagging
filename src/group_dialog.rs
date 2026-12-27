@@ -1,8 +1,12 @@
-//! Zeigt alle Fotos einer Gruppe (eines Ortes) als Thumbnails.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
+//! Shows all photos of a group (one location) as thumbnails.
 
 use adw::prelude::*;
 use gtk::glib;
 
+use crate::i18n::tr_f;
 use crate::photo_object::PhotoObject;
 use crate::thumbnails;
 
@@ -21,7 +25,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
 
     for photo in photos {
         let photo = photo.photo();
-        // Bild (kommt im Hintergrund nach) über dem Dateinamen.
+        // Picture (the thumbnail arrives in the background) above the file name.
         let picture = gtk::Picture::builder()
             .content_fit(gtk::ContentFit::Cover)
             .can_shrink(true)
@@ -60,7 +64,10 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
     ));
 
     let dialog = adw::Dialog::builder()
-        .title(glib::markup_escape_text(&format!("Fotos an diesem Ort ({})", photos.len())))
+        .title(glib::markup_escape_text(&tr_f(
+            "Photos at this location ({n})",
+            &[("n", &photos.len().to_string())],
+        )))
         .content_width(760)
         .content_height(520)
         .child(&view)

@@ -1,6 +1,8 @@
-//! Thumbnails laden und zwischenspeichern. Panel und Karte teilen sich den
-//! Zwischenspeicher: Ein Foto, das schon im Raster sichtbar war, muss für
-//! den Marker nicht noch einmal dekodiert werden.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
+//! Loading and caching thumbnails. Panel and map share the cache: a photo that
+//! was already visible in the grid does not need to be decoded again for a marker.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -8,53 +10,50 @@ use std::path::{Path, PathBuf};
 
 use gtk::{gdk, gdk_pixbuf, gio, glib};
 
-/// Kantenlänge, in der Thumbnails dekodiert werden. Angezeigt werden sie
-/// kleiner oder gleich groß (Zoom-Regler, Marker).
+/// Edge length in which thumbnails are decoded. They are displayed at this size
+/// or smaller (zoom slider, markers).
 const THUMB_PIXELS: i32 = 256;
 
-/// Obergrenze für den Zwischenspeicher. Ein Thumbnail belegt rund 200 KB.
+/// Upper limit of the cache. A thumbnail takes up roughly 200 KB.
 const MAX_ENTRIES: usize = 300;
 
-// `thread_local!`: eine Variable, die es pro Thread einmal gibt. Es ist das
-// Rust-Gegenstück zu einem `static`-Feld (oder Singleton) in Java, nur für
-// einen einzigen Thread. Das passt: `gdk::Texture` darf nur im GTK-Thread
-// benutzt werden, und der Compiler würde eine globale `static`-Variable
-// dafür ohnehin ablehnen, weil sie nicht thread-sicher ist.
+// `thread_local!`: a variable that exists once per thread. That fits here:
+// `gdk::Texture` may only be used in the GTK thread, and the compiler would
+// reject a global `static` for it anyway because it is not thread-safe.
 //
-// `RefCell` brauchen wir, weil man `static`s nur lesen darf. Die Zelle erlaubt
-// das Ändern zur Laufzeit.
+// We need `RefCell` because a `static` can only be read. The cell allows
+// changing the value at run time.
 thread_local! {
-    // Wert `None` heißt: "Dekodieren war schon einmal erfolglos". Das merken wir
-    // uns auch, damit eine kaputte Datei nicht bei jedem Zeichnen erneut
-    // versucht wird.
+    // The value `None` means "decoding failed before". We remember that too, so a
+    // broken file is not retried on every redraw.
     static CACHE: RefCell<HashMap<PathBuf, Option<gdk::Texture>>> = RefCell::new(HashMap::new());
 }
 
-/// Was passiert, wenn ein Thumbnail fertig ist.
+/// What happens when a thumbnail is ready.
 type Callback = Box<dyn FnOnce(Option<gdk::Texture>)>;
 
 thread_local! {
-    /// Aufträge, die gerade laufen, mit allen, die auf das Ergebnis warten.
-    /// Fragen Panel und Karte dasselbe Foto an, wird es nur einmal dekodiert.
+    /// Jobs that are currently running, with everyone waiting for the result. If
+    /// panel and map request the same photo, it is decoded only once.
     static PENDING: RefCell<HashMap<PathBuf, Vec<Callback>>> = RefCell::new(HashMap::new());
 }
 
-/// Fordert das Thumbnail zu einem Foto an. `callback` wird mit dem Ergebnis
-/// aufgerufen (`None` = nicht lesbar):
-///   - sofort, wenn es im Zwischenspeicher liegt,
-///   - sonst später im UI-Thread, nachdem ein Hintergrund-Thread es dekodiert hat.
-/// Der Aufrufer muss damit rechnen, dass sein Widget bis dahin verschwunden
-/// oder für etwas anderes wiederverwendet ist, und das im Callback prüfen.
+/// Requests the thumbnail of a photo. `callback` is called with the result
+/// (`None` = unreadable):
+///   - immediately if it is in the cache,
+///   - otherwise later in the UI thread, after a background thread decoded it.
+/// The caller must expect that its widget has disappeared or been reused for
+/// something else by then, and check that in the callback.
 pub fn request(path: &Path, callback: impl FnOnce(Option<gdk::Texture>) + 'static) {
-    // `with_borrow` leiht den Inhalt der RefCell nur für diesen Block. `cloned()`
-    // kopiert den Treffer heraus: bei einer `Texture` ist das nur ein
-    // Referenzzähler, kein Bild.
+    // `with_borrow` borrows the contents of the RefCell only for this block.
+    // `cloned()` copies the hit out: for a `Texture` that is just a reference
+    // count, not an image.
     if let Some(cached) = CACHE.with_borrow(|cache| cache.get(path).cloned()) {
         callback(cached);
         return;
     }
 
-    // Anmelden. War schon jemand vor uns da, läuft der Auftrag bereits.
+    // Register. If someone was here before us, the job is already running.
     let is_first = PENDING.with_borrow_mut(|pending| {
         let waiting = pending.entry(path.to_path_buf()).or_default();
         waiting.push(Box::new(callback));
@@ -66,8 +65,8 @@ pub fn request(path: &Path, callback: impl FnOnce(Option<gdk::Texture>) + 'stati
 
     let path = path.to_path_buf();
     glib::spawn_future_local(async move {
-        // Das Dekodieren läuft im Thread-Pool. Nur der Pfad geht hinein, nur das
-        // Ergebnis kommt heraus. `Err` hieße: der Thread ist abgestürzt.
+        // Decoding runs in the thread pool. Only the path goes in, only the result
+        // comes out. `Err` would mean the thread crashed.
         let worker_path = path.clone();
         let texture = gio::spawn_blocking(move || load(&worker_path))
             .await
@@ -75,17 +74,16 @@ pub fn request(path: &Path, callback: impl FnOnce(Option<gdk::Texture>) + 'stati
             .flatten();
 
         CACHE.with_borrow_mut(|cache| {
-            // Grobe Bremse gegen Speicherwachstum: Ist der Speicher voll, wird er
-            // ganz geleert. Einfach, und bei sichtbaren Elementen ist ein
-            // Nachladen billig.
+            // Crude brake against memory growth: when the cache is full it is cleared
+            // completely. Simple, and reloading visible items is cheap.
             if cache.len() >= MAX_ENTRIES {
                 cache.clear();
             }
             cache.insert(path.clone(), texture.clone());
         });
 
-        // Erst die Wartenden herausnehmen, dann aufrufen: ein Callback darf
-        // selbst wieder `request` aufrufen, ohne die RefCell doppelt zu leihen.
+        // Take the waiting callbacks out first, then call them: a callback may call
+        // `request` again without borrowing the RefCell twice.
         let waiting = PENDING
             .with_borrow_mut(|pending| pending.remove(&path))
             .unwrap_or_default();
@@ -95,10 +93,10 @@ pub fn request(path: &Path, callback: impl FnOnce(Option<gdk::Texture>) + 'stati
     });
 }
 
-/// Wie `request`, aber für mehrere Fotos: das erste, von dem sich ein
-/// Thumbnail laden lässt, gewinnt. Gibt es keins, kommt `None`.
+/// Like `request`, but for several photos: the first one whose thumbnail can be
+/// loaded wins. If there is none, the result is `None`.
 pub fn request_first(mut paths: Vec<PathBuf>, callback: impl FnOnce(Option<gdk::Texture>) + 'static) {
-    // Von hinten abarbeiten ist billig (`pop`), deshalb vorher umdrehen.
+    // Working from the back is cheap (`pop`), so reverse first.
     paths.reverse();
     request_next(paths, Box::new(callback));
 }
@@ -110,17 +108,17 @@ fn request_next(mut paths: Vec<PathBuf>, callback: Callback) {
     };
     request(&path, move |texture| match texture {
         Some(_) => callback(texture),
-        None => request_next(paths, callback), // nicht lesbar: das nächste probieren
+        None => request_next(paths, callback), // unreadable: try the next one
     });
 }
 
-/// Lädt ein Foto direkt in Thumbnail-Größe. Der JPEG-Dekoder kann das
-/// beim Lesen herunterskalieren, daher ist es schnell.
+/// Loads a photo directly at thumbnail size. The JPEG decoder can scale down
+/// while reading, so this is fast.
 fn load(path: &Path) -> Option<gdk::Texture> {
     let pixbuf =
         gdk_pixbuf::Pixbuf::from_file_at_scale(path, THUMB_PIXELS, THUMB_PIXELS, true).ok()?;
-    // Hochformat-Fotos tragen die Drehung im EXIF. Falls keine da ist: das
-    // Original nehmen.
+    // Portrait photos carry their rotation in EXIF. If there is none, use the
+    // original.
     let pixbuf = pixbuf.apply_embedded_orientation().unwrap_or(pixbuf);
     Some(gdk::Texture::for_pixbuf(&pixbuf))
 }
@@ -132,7 +130,7 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    /// Lässt die Ereignisschleife laufen, bis `done()` stimmt (oder 5 s vorbei sind).
+    /// Runs the event loop until `done()` holds (or 5 s have passed).
     fn run_until(context: &glib::MainContext, done: impl Fn() -> bool) {
         for _ in 0..500 {
             while context.iteration(false) {}
@@ -141,7 +139,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        panic!("Thumbnail nicht rechtzeitig geladen");
+        panic!("thumbnail not loaded in time");
     }
 
     #[test]
@@ -154,17 +152,17 @@ mod tests {
             .unwrap()
             .savev(&good, "jpeg", &[])
             .unwrap();
-        std::fs::write(&broken, b"kein JPEG").unwrap();
+        std::fs::write(&broken, b"not a JPEG").unwrap();
 
-        // Eigene Ereignisschleife für diesen Test: die Standard-Schleife gehört
-        // dem ersten Thread, der sie benutzt, und Tests laufen parallel.
+        // Own event loop for this test: the default loop belongs to the first thread
+        // that uses it, and tests run in parallel.
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
                 let done = Rc::new(Cell::new(0));
                 let hits = Rc::new(Cell::new(0));
 
-                // Zwei Anfragen für dasselbe Foto: beide bekommen das Ergebnis.
+                // Two requests for the same photo: both get the result.
                 for _ in 0..2 {
                     let (done, hits) = (done.clone(), hits.clone());
                     request(&good, move |texture| {
@@ -172,12 +170,12 @@ mod tests {
                         done.set(done.get() + 1);
                     });
                 }
-                // Nichts ist synchron passiert: der Aufruf kehrt sofort zurück.
+                // Nothing happened synchronously: the call returns immediately.
                 assert_eq!(done.get(), 0);
                 run_until(&context, || done.get() >= 2);
                 assert_eq!(hits.get(), 2);
 
-                // Das erste lesbare gewinnt, das kaputte davor wird übersprungen.
+                // The first readable one wins, the broken one before it is skipped.
                 let got = Rc::new(Cell::new(0));
                 {
                     let got = got.clone();

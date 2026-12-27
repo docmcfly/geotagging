@@ -1,6 +1,8 @@
-//! Einstellungen des Benutzers. Gespeichert in einer einfachen INI-Datei
-//! (`~/.config/geotagging/settings.ini`), gelesen und geschrieben mit
-//! `glib::KeyFile`.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 C. Gogolin
+
+//! User settings, stored in a simple INI file
+//! (`~/.config/geotagging/settings.ini`), read and written with `glib::KeyFile`.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -8,7 +10,7 @@ use std::rc::Rc;
 
 use gtk::{gdk, glib};
 
-/// Zwei Panels: links (0) und rechts (1).
+/// Two panels: left (0) and right (1).
 pub const PANEL_COUNT: usize = 2;
 const KEYS: [&str; PANEL_COUNT] = ["west", "east"];
 const DEFAULT_COLORS: [&str; PANEL_COUNT] = ["#3584e4", "#ff7800"];
@@ -16,17 +18,17 @@ const DEFAULT_COLORS: [&str; PANEL_COUNT] = ["#3584e4", "#ff7800"];
 pub struct Settings {
     colors: RefCell<[gdk::RGBA; PANEL_COUNT]>,
     path: PathBuf,
-    /// Nur mit Anzeige vorhanden (in Tests gibt es keine).
+    /// Only present with a display (there is none in tests).
     provider: Option<gtk::CssProvider>,
 }
 
 fn default_color(panel: usize) -> gdk::RGBA {
-    gdk::RGBA::parse(DEFAULT_COLORS[panel]).expect("gültige Standardfarbe")
+    gdk::RGBA::parse(DEFAULT_COLORS[panel]).expect("valid default color")
 }
 
-/// CSS, das die Panel-Farben auf die Widgets überträgt:
-///   - `panel-N` am Marker-Rahmen und an der Spitze (Foto stammt aus Panel N)
-///   - `panel-accent-N` als farbiger Strich unter der Kopfzeile des Panels
+/// CSS that applies the panel colors to the widgets:
+///   - `panel-N` on the marker frame and tip (the photo comes from panel N)
+///   - `panel-accent-N` as a colored line below the panel's header bar
 fn colors_css(colors: &[gdk::RGBA]) -> String {
     colors
         .iter()
@@ -48,7 +50,7 @@ impl Settings {
     }
 
     pub fn load_from(path: PathBuf) -> Rc<Self> {
-        // Fehlt die Datei oder ist sie kaputt, gelten die Standardwerte.
+        // If the file is missing or broken, the defaults apply.
         let file = glib::KeyFile::new();
         let _ = file.load_from_file(&path, glib::KeyFileFlags::NONE);
 
@@ -59,7 +61,7 @@ impl Settings {
                 .unwrap_or_else(|| default_color(i))
         });
 
-        // Ohne Anzeige (Tests) gibt es nichts zu gestalten.
+        // Without a display (tests) there is nothing to style.
         let provider = gdk::Display::default().map(|display| {
             let provider = gtk::CssProvider::new();
             gtk::style_context_add_provider_for_display(
@@ -83,7 +85,7 @@ impl Settings {
         self.colors.borrow()[panel]
     }
 
-    /// Setzt die Farbe, speichert sie und färbt alle betroffenen Widgets um.
+    /// Sets the color, saves it and recolors all affected widgets.
     pub fn set_panel_color(&self, panel: usize, color: &gdk::RGBA) {
         self.colors.borrow_mut()[panel] = *color;
         self.apply_css();
@@ -91,7 +93,7 @@ impl Settings {
     }
 
     fn apply_css(&self) {
-        // Neu laden: GTK zeichnet alle Widgets mit den betroffenen Klassen neu.
+        // Reload: GTK redraws all widgets that carry the affected classes.
         if let Some(provider) = &self.provider {
             provider.load_from_string(&colors_css(&*self.colors.borrow()));
         }
@@ -106,7 +108,7 @@ impl Settings {
             let _ = std::fs::create_dir_all(dir);
         }
         if let Err(error) = file.save_to_file(&self.path) {
-            eprintln!("Einstellungen konnten nicht gespeichert werden: {error}");
+            eprintln!("Could not save the settings: {error}");
         }
     }
 }
@@ -121,7 +123,7 @@ mod tests {
         let path = dir.join("settings.ini");
 
         let settings = Settings::load_from(path.clone());
-        assert_eq!(settings.panel_color(0), default_color(0)); // keine Datei: Standard
+        assert_eq!(settings.panel_color(0), default_color(0)); // no file: defaults
         let red = gdk::RGBA::new(1.0, 0.0, 0.0, 1.0);
         settings.set_panel_color(1, &red);
 
