@@ -13,6 +13,8 @@ Zum Schreiben von GPS-Daten nur **Kopien** deiner Fotos verwenden.
 
 - [ ] Ordner ohne Unterordner: ein Klick lädt. Ordner mit Unterordnern: erster Klick klappt auf, zweiter lädt.
 - [ ] Fotos mit GPS haben den Marker im Panel.
+- [ ] Hoch- und Querformat sind in Panel und Gruppen-Ansicht vollständig zu sehen, auch bei kleinstem und größtem Zoom des Panels.
+- [ ] Gruppen-Ansicht mit nur zwei Fotos: die Zellen bleiben oben und werden nicht in die Länge gezogen.
 - [ ] Zähler in der Fußzeile und in der Kopfleiste stimmen, Einzahl und Mehrzahl sind richtig.
 
 ## 3. Karte

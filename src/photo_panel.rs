@@ -184,7 +184,14 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         popover,
         move |path: &Path| {
             popover.popdown();
-            load_folder(path, &store, &folder_label, &count_label, &generation, index);
+            load_folder(
+                path,
+                &store,
+                &folder_label,
+                &count_label,
+                &generation,
+                index,
+            );
         }
     ));
 
@@ -521,7 +528,10 @@ fn load_folder(
                 if loaded < total {
                     count_label.set_text(&tr_f(
                         "Loading {loaded} of {total}…",
-                        &[("loaded", &loaded.to_string()), ("total", &total.to_string())],
+                        &[
+                            ("loaded", &loaded.to_string()),
+                            ("total", &total.to_string()),
+                        ],
                     ));
                 }
             }
@@ -529,7 +539,10 @@ fn load_folder(
                 "{total} photo, {with_gps} with GPS",
                 "{total} photos, {with_gps} with GPS",
                 total as u32,
-                &[("total", &total.to_string()), ("with_gps", &with_gps.to_string())],
+                &[
+                    ("total", &total.to_string()),
+                    ("with_gps", &with_gps.to_string()),
+                ],
             ));
         }
     ));
@@ -556,7 +569,8 @@ fn thumbnail_factory(
             .expect("entry is a ListItem");
 
         let picture = gtk::Picture::builder()
-            .content_fit(gtk::ContentFit::Cover)
+            .content_fit(gtk::ContentFit::Contain)
+            .css_classes(["photo-box"])
             .can_shrink(true)
             .build();
         let label = gtk::Label::builder()
@@ -706,6 +720,9 @@ fn install_panel_css() {
             padding: 3px;
             border-radius: 99px;
             box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+        }
+        .photo-box {
+           background: alpha(currentColor, 0.08);
         }",
     );
     if let Some(display) = gdk::Display::default() {

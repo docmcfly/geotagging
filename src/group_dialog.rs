@@ -10,6 +10,8 @@ use crate::i18n::tr_f;
 use crate::photo_object::PhotoObject;
 use crate::thumbnails;
 
+const CELL_PX: i32 = 128;
+
 pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
     let grid = gtk::FlowBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -21,17 +23,36 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
         .margin_bottom(12)
         .margin_start(12)
         .margin_end(12)
+        .valign(gtk::Align::Start)
         .build();
 
     for photo in photos {
         let photo = photo.photo();
         // Picture (the thumbnail arrives in the background) above the file name.
         let picture = gtk::Picture::builder()
-            .content_fit(gtk::ContentFit::Cover)
+            .content_fit(gtk::ContentFit::Contain)
             .can_shrink(true)
-            .width_request(128)
-            .height_request(128)
+            .css_classes(["photo-box"])
+            .width_request(CELL_PX)
+            .height_request(CELL_PX)
             .build();
+        // `width_request` only sets the MINIMUM. The marker layer asks for the natural
+        // size, which for a Picture is the image size (256 px). `adw::Clamp` caps the
+        // natural size: one for the width, one for the height. Without this cap every
+        // marker would be as large as its thumbnail (see the test below).
+        let clamp_width = adw::Clamp::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .maximum_size(CELL_PX)
+            .tightening_threshold(CELL_PX)
+            .child(&picture)
+            .build();
+        let clamp_height = adw::Clamp::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .maximum_size(CELL_PX)
+            .tightening_threshold(CELL_PX)
+            .child(&clamp_width)
+            .build();
+
         let weak = ObjectExt::downgrade(&picture);
         thumbnails::request(&photo.path, move |texture| {
             if let Some(picture) = weak.upgrade() {
@@ -48,7 +69,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
             .orientation(gtk::Orientation::Vertical)
             .spacing(4)
             .build();
-        cell.append(&picture);
+        cell.append(&clamp_height);
         cell.append(&name);
         grid.append(&cell);
     }

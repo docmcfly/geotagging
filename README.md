@@ -8,6 +8,7 @@ Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
 
 Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
 
+* 0.3.0 :: UPD: Thumbnails in the panels and in the group view show the whole picture in a square box instead of cropping it.
 * 0.2.0 :: ADD: Translation support via gettext. English is the source language, a German translation is included.
 * 0.2.0 :: DOC: README added, code comments in English, SPDX license headers.
 * 0.1.0 :: ADD: Alpha version with two photo panels, map with grouped markers and fan-out, writing GPS coordinates into JPEG files, preferences for the panel colors, license GPL-3.0-or-later.
@@ -63,6 +64,8 @@ The settings are stored in `~/.config/geotagging/settings.ini`.
 ### Choosing photos
 
 Each panel starts at your "Pictures" folder. The icon button in the panel header chooses another root folder, the folder name opens the tree of its subfolders. A click on a folder without subfolders loads its photos. A folder with subfolders is expanded by the first click and loaded by the second.
+
+Thumbnails are square and always show the whole picture; the free space is shaded.
 
 Photos with GPS coordinates carry a marker in the panel. The footer shows the number of photos and changes the thumbnail size.
 
