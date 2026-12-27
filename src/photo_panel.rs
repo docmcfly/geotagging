@@ -25,8 +25,12 @@ pub struct PhotoPanel {
     /// The selection in the grid (multiple selection). The map queries it when
     /// coordinates are to be applied.
     pub selection: gtk::MultiSelection,
+    /// The counter in the footer.
+    pub count_label: gtk::Label,
     /// Whoever wants to be informed when a photo is activated (the map).
     activated: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>>,
+    /// Asked to remove the position of photos (after a confirmation).
+    remove: Rc<RefCell<Option<Rc<dyn Fn(Vec<PhotoObject>)>>>>,
 }
 
 impl PhotoPanel {
@@ -35,17 +39,210 @@ impl PhotoPanel {
     pub fn connect_photo_activated(&self, callback: impl Fn(&PhotoObject) + 'static) {
         *self.activated.borrow_mut() = Some(Rc::new(callback));
     }
+
+    /// Called when "Remove coordinates…" is chosen in the context menu.
+    pub fn connect_remove_requested(&self, callback: impl Fn(Vec<PhotoObject>) + 'static) {
+        *self.remove.borrow_mut() = Some(Rc::new(callback));
+    }
 }
 
-/// The selected photos that have no GPS data yet. Only they are targets for
-/// "apply coordinates".
-pub fn selected_without_gps(selection: &gtk::MultiSelection) -> Vec<PhotoObject> {
+/// The selected photos.
+pub fn selected(selection: &gtk::MultiSelection) -> Vec<PhotoObject> {
     // Index loop for the same reason as in `PhotoMap::update_photos`.
     (0..selection.n_items())
         .filter(|&i| selection.is_selected(i))
         .filter_map(|i| selection.item(i).and_downcast::<PhotoObject>())
-        .filter(|photo| photo.photo().gps.is_none())
         .collect()
+}
+
+/// Shows "38 photos, 24 with GPS" for the photos in the store.
+pub fn update_counter(label: &gtk::Label, store: &gio::ListStore) {
+    let total = store.n_items();
+    let with_gps = (0..total)
+        .filter_map(|i| store.item(i).and_downcast::<PhotoObject>())
+        .filter(|photo| photo.photo().gps.is_some())
+        .count();
+    label.set_text(&ntr_f(
+        "{total} photo, {with_gps} with GPS",
+        "{total} photos, {with_gps} with GPS",
+        total,
+        &[
+            ("total", &total.to_string()),
+            ("with_gps", &with_gps.to_string()),
+        ],
+    ));
+}
+
+/// What the context menu of the grid needs.
+#[derive(Clone)]
+struct MenuContext {
+    /// The widget the menu is attached to. It has to be a plain container such as a
+    /// `Box`: a `GridView` or `ScrolledWindow` as parent squeezes the menu. Weak,
+    /// because it contains the grid and therefore this context (cycle).
+    host: glib::WeakRef<gtk::Box>,
+    selection: gtk::MultiSelection,
+    activated: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>>,
+    remove: Rc<RefCell<Option<Rc<dyn Fn(Vec<PhotoObject>)>>>>,
+}
+
+impl MenuContext {
+    /// Which photos does a menu opened on the photo at `position` act on? Only on
+    /// that one. With `Ctrl` on the whole selection, wherever one clicks: removing
+    /// many positions at once should not happen by accident. A photo outside the
+    /// selection becomes the selection, unless `Ctrl` is used on an existing one.
+    fn targets(&self, position: u32, ctrl: bool) -> Vec<PhotoObject> {
+        if ctrl && !selected(&self.selection).is_empty() {
+            return selected(&self.selection);
+        }
+        if !self.selection.is_selected(position) {
+            self.selection.select_item(position, true);
+        }
+        self.selection
+            .item(position)
+            .and_downcast::<PhotoObject>()
+            .into_iter()
+            .collect()
+    }
+
+    /// Context menu at (x, y) of `host`. `clicked` is the photo under the pointer,
+    /// `targets` are the photos "Remove coordinates…" acts on.
+    fn show(
+        &self,
+        host: &gtk::Box,
+        x: f64,
+        y: f64,
+        clicked: PhotoObject,
+        targets: Vec<PhotoObject>,
+    ) {
+        let with_gps: Vec<PhotoObject> = targets
+            .into_iter()
+            .filter(|photo| photo.photo().gps.is_some())
+            .collect();
+
+        let menu = gio::Menu::new();
+        menu.append(Some(&tr("Show on map (double click)")), Some("ctx.show"));
+        // A section of its own separates the destructive entry.
+        let danger = gio::Menu::new();
+        danger.append(Some(&remove_label(with_gps.len())), Some("ctx.remove"));
+        menu.append_section(None, &danger);
+
+        let show = gio::SimpleAction::new("show", None);
+        show.set_enabled(clicked.photo().gps.is_some());
+        let activated = self.activated.borrow().clone();
+        show.connect_activate(move |_, _| {
+            if let Some(activated) = &activated {
+                activated(&clicked);
+            }
+        });
+        let remove = gio::SimpleAction::new("remove", None);
+        remove.set_enabled(!with_gps.is_empty());
+        let request = self.remove.borrow().clone();
+        remove.connect_activate(move |_, _| {
+            if let Some(request) = &request {
+                request(with_gps.clone());
+            }
+        });
+        let actions = gio::SimpleActionGroup::new();
+        actions.add_action(&show);
+        actions.add_action(&remove);
+
+        let popover = gtk::PopoverMenu::from_model(Some(&menu));
+        popover.insert_action_group("ctx", Some(&actions));
+        popover.set_has_arrow(false);
+        popover.set_halign(gtk::Align::Start);
+        popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        popover.set_parent(host);
+        popover.connect_closed(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        popover.popup();
+    }
+
+    /// Right click on a cell of the grid.
+    fn attach(&self, cell: &gtk::Box, item: &gtk::ListItem) {
+        let gesture = gtk::GestureClick::builder().button(3).build();
+        let context = self.clone();
+        gesture.connect_pressed(clone!(
+            #[weak]
+            item,
+            move |gesture, _, x, y| {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                let Some(cell) = gesture.widget() else {
+                    return;
+                };
+                let Some(host) = context.host.upgrade() else {
+                    return;
+                };
+                let Some(photo) = item.item().and_downcast::<PhotoObject>() else {
+                    return;
+                };
+                let Some(point) =
+                    cell.compute_point(&host, &gtk::graphene::Point::new(x as f32, y as f32))
+                else {
+                    return;
+                };
+                let ctrl = gesture
+                    .current_event_state()
+                    .contains(gdk::ModifierType::CONTROL_MASK);
+                let targets = context.targets(item.position(), ctrl);
+                context.show(
+                    &host,
+                    f64::from(point.x()),
+                    f64::from(point.y()),
+                    photo,
+                    targets,
+                );
+            }
+        ));
+        cell.add_controller(gesture);
+    }
+
+    /// The same menu from the keyboard (`Menu` key or `Shift+F10`), for the
+    /// selected photos.
+    fn attach_keys(&self, grid: &gtk::GridView) {
+        let keys = gtk::EventControllerKey::new();
+        let context = self.clone();
+        keys.connect_key_pressed(move |keys, key, _, state| {
+            let wanted = key == gdk::Key::Menu
+                || (key == gdk::Key::F10 && state.contains(gdk::ModifierType::SHIFT_MASK));
+            let (Some(grid), Some(host)) =
+                (keys.widget().filter(|_| wanted), context.host.upgrade())
+            else {
+                return glib::Propagation::Proceed;
+            };
+            let targets = selected(&context.selection);
+            let Some(first) = targets.first().cloned() else {
+                return glib::Propagation::Proceed;
+            };
+            // Next to the focused cell, otherwise in the middle of the grid.
+            let (x, y) = grid
+                .focus_child()
+                .and_then(|child| child.compute_bounds(&host))
+                .map_or(
+                    (f64::from(host.width()) / 2.0, f64::from(host.height()) / 2.0),
+                    |bounds| (f64::from(bounds.center().x()), f64::from(bounds.center().y())),
+                );
+            context.show(&host, x, y, first, targets);
+            glib::Propagation::Stop
+        });
+        grid.add_controller(keys);
+    }
+}
+
+/// Text of the menu entry that removes the position of `count` photos.
+pub fn remove_label(count: usize) -> String {
+    let text = if count > 1 {
+        ntr_f(
+            "Remove coordinates… ({n} photo)",
+            "Remove coordinates… ({n} photos)",
+            count as u32,
+            &[("n", &count.to_string())],
+        )
+    } else {
+        tr("Remove coordinates…")
+    };
+    format!("⚠ {text}")
 }
 
 /// There is no panel class of its own: a function that plugs widgets together is
@@ -134,11 +331,23 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     // MultiSelection: allows selecting several items (Ctrl/Shift).
     let selection = gtk::MultiSelection::new(Some(store.clone()));
     let activated: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>> = Rc::default();
+    let remove: Rc<RefCell<Option<Rc<dyn Fn(Vec<PhotoObject>)>>>> = Rc::default();
+    // Contains the grid; the context menu is attached to it.
+    let menu_host = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .build();
+    let context = MenuContext {
+        host: ObjectExt::downgrade(&menu_host),
+        selection: selection.clone(),
+        activated: Rc::clone(&activated),
+        remove: Rc::clone(&remove),
+    };
     let grid = gtk::GridView::builder()
         .model(&selection)
-        .factory(&thumbnail_factory(&zoom))
+        .factory(&thumbnail_factory(&zoom, &context))
         .max_columns(12)
         .build();
+    context.attach_keys(&grid);
     // The GridView emits "activate" on a double click and on `Enter`, so the
     // keyboard works without extra code.
     grid.connect_activate(clone!(
@@ -275,7 +484,8 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     let view = adw::ToolbarView::new();
     view.add_top_bar(&top);
     view.add_bottom_bar(&bottom);
-    view.set_content(Some(&scroller));
+    menu_host.append(&scroller);
+    view.set_content(Some(&menu_host));
 
     // `store` is moved here. That works because no reference to it is alive any
     // more: the closures above have their own copies (`#[strong]`).
@@ -284,6 +494,8 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         store,
         selection,
         activated,
+        remove,
+        count_label,
     }
 }
 
@@ -514,7 +726,6 @@ fn load_folder(
 
             let total = files.len();
             let mut loaded = 0;
-            let mut with_gps = 0;
             for chunk in files.chunks(LOAD_CHUNK) {
                 let chunk = chunk.to_vec();
                 let Ok(photos) = gio::spawn_blocking(move || {
@@ -529,7 +740,6 @@ fn load_folder(
                     return;
                 }
 
-                with_gps += photos.iter().filter(|p| p.gps.is_some()).count();
                 loaded += photos.len();
                 let objects: Vec<PhotoObject> = photos
                     .into_iter()
@@ -554,15 +764,7 @@ fn load_folder(
                     ));
                 }
             }
-            count_label.set_text(&ntr_f(
-                "{total} photo, {with_gps} with GPS",
-                "{total} photos, {with_gps} with GPS",
-                total as u32,
-                &[
-                    ("total", &total.to_string()),
-                    ("with_gps", &with_gps.to_string()),
-                ],
-            ));
+            update_counter(&count_label, &store);
         }
     ));
 }
@@ -573,10 +775,14 @@ fn load_folder(
 ///   setup  = build a cell ONCE
 ///   bind   = fill the cell with the data of a photo (happens often)
 ///   unbind = clean up before the cell gets another photo
-fn thumbnail_factory(zoom: &gtk::Adjustment) -> gtk::SignalListItemFactory {
+fn thumbnail_factory(
+    zoom: &gtk::Adjustment,
+    context: &MenuContext,
+) -> gtk::SignalListItemFactory {
     install_panel_css();
     let factory = gtk::SignalListItemFactory::new();
     let zoom = zoom.clone();
+    let context = context.clone();
 
     factory.connect_setup(move |_, item| {
         let item = item
@@ -628,6 +834,7 @@ fn thumbnail_factory(zoom: &gtk::Adjustment) -> gtk::SignalListItemFactory {
                 .build();
         }
 
+        context.attach(&cell, item);
         item.set_child(Some(&cell));
 
         // The symbol is bound directly to the `has-gps` property of the displayed photo.
@@ -720,4 +927,43 @@ fn install_panel_css() {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
     }
+}
+
+/// Which photos the context menu acts on. Needs GTK, therefore it is called from
+/// the single GTK test in `map_view`.
+#[cfg(test)]
+pub fn check_menu_targets() {
+    let store = gio::ListStore::new::<PhotoObject>();
+    for name in ["a.jpg", "b.jpg", "c.jpg", "d.jpg"] {
+        store.append(&PhotoObject::new(Photo {
+            path: PathBuf::from(name),
+            taken: None,
+            gps: None,
+            size: None,
+        }));
+    }
+    let context = MenuContext {
+        host: glib::WeakRef::new(),
+        selection: gtk::MultiSelection::new(Some(store)),
+        activated: Rc::default(),
+        remove: Rc::default(),
+    };
+    let names = |photos: Vec<PhotoObject>| {
+        photos
+            .iter()
+            .map(|p| p.photo().file_name())
+            .collect::<Vec<_>>()
+    };
+
+    // Nothing selected: the clicked photo becomes the selection, with Ctrl too.
+    assert_eq!(names(context.targets(1, true)), ["b.jpg"]);
+    // A plain right click inside a selection: only that photo, the selection stays.
+    context.selection.select_item(2, false);
+    assert_eq!(names(context.targets(2, false)), ["c.jpg"]);
+    assert_eq!(names(selected(&context.selection)), ["b.jpg", "c.jpg"]);
+    // With Ctrl: the whole selection, inside it and outside.
+    assert_eq!(names(context.targets(2, true)), ["b.jpg", "c.jpg"]);
+    assert_eq!(names(context.targets(3, true)), ["b.jpg", "c.jpg"]);
+    // Without Ctrl outside the selection: only that photo.
+    assert_eq!(names(context.targets(3, false)), ["d.jpg"]);
 }

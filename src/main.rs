@@ -117,15 +117,13 @@ fn build_ui(app: &adw::Application) {
         let _keep_alive = &keep_alive;
     });
 
-    // Targets for "apply coordinates": the selected photos without GPS from both
-    // panels. The map does not know the panels, it only asks for the number. Every
+    // Targets for "apply coordinates": the selected photos from both panels. The map does not know the panels, it only asks for the number. Every
     // closure owns clones of the selection objects (`clone()` only copies the
     // reference).
     let count_targets = {
         let (west, east) = (west.selection.clone(), east.selection.clone());
         move || {
-            photo_panel::selected_without_gps(&west).len()
-                + photo_panel::selected_without_gps(&east).len()
+            photo_panel::selected(&west).len() + photo_panel::selected(&east).len()
         }
     };
     map.set_target_counter(count_targets.clone());
@@ -137,11 +135,11 @@ fn build_ui(app: &adw::Application) {
         move || {
             let n = count();
             label.set_text(&if n == 0 {
-                i18n::tr("No photos without GPS selected")
+                i18n::tr("No photos selected")
             } else {
                 i18n::ntr_f(
-                    "{n} photo without GPS selected",
-                    "{n} photos without GPS selected",
+                    "{n} photo selected",
+                    "{n} photos selected",
                     n as u32,
                     &[("n", &n.to_string())],
                 )
@@ -154,46 +152,76 @@ fn build_ui(app: &adw::Application) {
         selection.connect_selection_changed(move |_, _, _| update_label());
     }
 
+    // After files have changed: rebuild the markers (without moving the map) and
+    // recompute the counters. The GPS symbol in the panels updates itself.
+    let after_change: Rc<dyn Fn()> = {
+        let panel_counters = [&west, &east].map(|p| (p.count_label.clone(), p.store.clone()));
+        let update_label = update_label.clone();
+        let map = glib::clone::Downgrade::downgrade(&map);
+        let all_photos = all_photos.clone();
+        Rc::new(move || {
+            if let Some(map) = glib::clone::Upgrade::upgrade(&map) {
+                map.refresh_photos(all_photos.upcast_ref());
+            }
+            for (label, store) in &panel_counters {
+                photo_panel::update_counter(label, store);
+            }
+            update_label();
+        })
+    };
+
     // "Apply coordinates…": first show the confirmation dialog, on "Apply" write
     // into the files.
     map.connect_apply_coordinates(clone!(
         #[weak]
         map,
         #[strong]
-        all_photos,
-        #[strong]
-        update_label,
+        after_change,
         #[strong(rename_to = west_selection)]
         west.selection,
         #[strong(rename_to = east_selection)]
         east.selection,
         move |lat, lon| {
-            let mut targets = photo_panel::selected_without_gps(&west_selection);
-            targets.extend(photo_panel::selected_without_gps(&east_selection));
+            let mut targets = photo_panel::selected(&west_selection);
+            targets.extend(photo_panel::selected(&east_selection));
             if targets.is_empty() {
                 return;
             }
             let parent = map.widget().clone();
             let on_confirm = clone!(
-                #[weak]
-                map,
                 #[strong]
-                all_photos,
-                #[strong]
-                update_label,
+                after_change,
                 #[strong]
                 parent,
                 move |photos: &[photo_object::PhotoObject], lat: f64, lon: f64| {
                     write_coordinates(&parent, photos, lat, lon);
-                    // Rebuild the markers (without moving the map) and recompute the number of
-                    // targets in the header bar. The GPS symbol in the panel updates itself.
-                    map.refresh_photos(all_photos.upcast_ref());
-                    update_label();
+                    after_change();
                 }
             );
             apply_dialog::confirm(&parent, targets, lat, lon, on_confirm);
         }
     ));
+
+    // "Remove coordinates…", from a panel or from a marker: the same way.
+    let request_removal: Rc<dyn Fn(Vec<photo_object::PhotoObject>)> = {
+        let parent = ObjectExt::downgrade(map.widget());
+        Rc::new(move |targets| {
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
+            let after_change = Rc::clone(&after_change);
+            let dialog_parent = parent.clone();
+            apply_dialog::confirm_removal(&parent, targets, move |photos| {
+                remove_coordinates(&dialog_parent, photos);
+                after_change();
+            });
+        })
+    };
+    for panel in [&west, &east] {
+        let request = Rc::clone(&request_removal);
+        panel.connect_remove_requested(move |targets| request(targets));
+    }
+    map.connect_remove_coordinates(move |targets| request_removal(targets));
 
     // There is no BorderLayout. Instead we nest two split views: inner (map + right
     // panel), outer (+ left panel).
@@ -288,7 +316,24 @@ fn write_coordinates(
             Err(error) => failures.push(format!("{}: {error}", photo.photo().file_name())),
         }
     }
+    report_failures(parent, failures);
+}
 
+/// Like `write_coordinates`, but removes the position.
+fn remove_coordinates(parent: &impl IsA<gtk::Widget>, photos: &[photo_object::PhotoObject]) {
+    let mut failures: Vec<String> = Vec::new();
+    for photo in photos {
+        let path = photo.photo().path.clone();
+        match gps_writer::remove_gps(&path) {
+            Ok(()) => photo.clear_gps(),
+            Err(error) => failures.push(format!("{}: {error}", photo.photo().file_name())),
+        }
+    }
+    report_failures(parent, failures);
+}
+
+/// Lists the files that could not be changed, if there are any.
+fn report_failures(parent: &impl IsA<gtk::Widget>, failures: Vec<String>) {
     if !failures.is_empty() {
         let dialog = adw::AlertDialog::builder()
             .heading(i18n::tr("Not all photos could be written"))

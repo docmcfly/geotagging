@@ -10,8 +10,9 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use shumate::prelude::*;
 
-use crate::photo_object::PhotoObject;
 use crate::i18n::{ntr_f, tr, tr_f};
+use crate::photo_object::PhotoObject;
+use crate::photo_panel::remove_label;
 use crate::{group_dialog, grouping, locate, thumbnails};
 
 /// Photos within this distance count as "at the same place". This absorbs the
@@ -381,6 +382,8 @@ struct Hooks {
     target_count: Option<Rc<dyn Fn() -> usize>>,
     /// The user wants to apply the coordinate (latitude, longitude) to the targets.
     apply: Option<Rc<dyn Fn(f64, f64)>>,
+    /// The user wants to remove the position of these photos.
+    remove: Option<Rc<dyn Fn(Vec<PhotoObject>)>>,
 }
 
 /// The map in the middle. Holds the widget, the layer with the markers and the
@@ -632,6 +635,11 @@ impl PhotoMap {
         self.hooks.borrow_mut().apply = Some(Rc::new(callback));
     }
 
+    /// Called when "Remove coordinates…" is chosen in the context menu of a marker.
+    pub fn connect_remove_coordinates(&self, callback: impl Fn(Vec<PhotoObject>) + 'static) {
+        self.hooks.borrow_mut().remove = Some(Rc::new(callback));
+    }
+
     /// Context menu at position (x, y) of the map.
     ///
     /// With `coords` "Apply coordinates…" is offered. `None` for fuzzy markers:
@@ -652,9 +660,13 @@ impl PhotoMap {
     ) {
         // Borrow the hooks only briefly and copy the functions (`Rc::clone`) so the
         // RefCell is not locked while foreign code runs.
-        let (counter, apply) = {
+        let (counter, apply, remove) = {
             let hooks = self.hooks.borrow();
-            (hooks.target_count.clone(), hooks.apply.clone())
+            (
+                hooks.target_count.clone(),
+                hooks.apply.clone(),
+                hooks.remove.clone(),
+            )
         };
         let count = counter.map_or(0, |f| f());
 
@@ -670,6 +682,10 @@ impl PhotoMap {
         };
 
         let menu = gio::Menu::new();
+        // The entry that names the double click always comes first.
+        if let Some((label, _)) = &expand {
+            menu.append(Some(label), Some("ctx.expand"));
+        }
         if coords.is_some() {
             menu.append(Some(&label_apply_coordinates), Some("ctx.apply"));
         }
@@ -678,18 +694,30 @@ impl PhotoMap {
         if group.len() > 1 {
             menu.append(Some(&tr("Show group photos…")), Some("ctx.group-view"));
         }
-        if let Some((label, _)) = &expand {
-            menu.append(Some(label), Some("ctx.expand"));
-        }
         let show_pin = group.is_empty();
+        // Only for markers with a precise position, not for fuzzy ones. A section of
+        // its own separates the destructive entry.
+        let removable = coords.is_some() && !group.is_empty();
+        if removable {
+            let danger = gio::Menu::new();
+            danger.append(Some(&remove_label(group.len())), Some("ctx.remove"));
+            menu.append_section(None, &danger);
+        }
 
-        // Without selected photos without GPS there is nothing to apply: the entry stays
+        // Without selected photos there is nothing to apply: the entry stays
         // greyed out.
         let action = gio::SimpleAction::new("apply", None);
         action.set_enabled(count > 0);
         action.connect_activate(move |_, _| {
             if let (Some(apply), Some(coords)) = (&apply, coords) {
                 apply(coords.0, coords.1);
+            }
+        });
+        let remove_action = gio::SimpleAction::new("remove", None);
+        let targets = group.clone();
+        remove_action.connect_activate(move |_, _| {
+            if let Some(remove) = &remove {
+                remove(targets.clone());
             }
         });
         let view_action = gio::SimpleAction::new("group-view", None);
@@ -702,6 +730,7 @@ impl PhotoMap {
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&action);
         actions.add_action(&view_action);
+        actions.add_action(&remove_action);
         if let Some((_, expand)) = expand {
             let expand_action = gio::SimpleAction::new("expand", None);
             expand_action.connect_activate(move |_, _| expand());
@@ -906,7 +935,12 @@ impl PhotoMap {
             let (widget, picture) =
                 group_widget_with_picture(None, photos.len(), MarkerKind::Exact, panel);
             fill_picture(&picture, &photos);
-            self.attach_context_menu(&widget, Some((cell.lat, cell.lon)), cell.photos.clone(), None);
+            self.attach_context_menu(
+                &widget,
+                Some((cell.lat, cell.lon)),
+                cell.photos.clone(),
+                None,
+            );
             marker.set_child(Some(&widget));
         } else {
             // Center, weighted by the number of photos per cell.
@@ -1064,7 +1098,12 @@ impl PhotoMap {
             });
             widget.add_controller(swallow);
             // The real coordinate of the cell, not the slot in the fan.
-            self.attach_context_menu(&widget, Some((cell.lat, cell.lon)), cell.photos.clone(), None);
+            self.attach_context_menu(
+                &widget,
+                Some((cell.lat, cell.lon)),
+                cell.photos.clone(),
+                None,
+            );
             marker.set_child(Some(&widget));
             self.layer.add_marker(&marker);
         }
@@ -1227,6 +1266,7 @@ mod tests {
         marker_size_does_not_depend_on_thumbnail_size();
         marker_frames_carry_the_panel_class();
         right_click_keeps_the_hand_pointer();
+        crate::photo_panel::check_menu_targets();
     }
 
     /// The arrow is only borrowed: afterwards libshumate's hand is back.

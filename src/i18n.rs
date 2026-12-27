@@ -99,12 +99,12 @@ mod tests {
         init();
         assert_eq!(tr("Cancel"), "Abbrechen");
         assert_eq!(
-            ntr_f("{n} photo without GPS selected", "{n} photos without GPS selected", 1, &[("n", "1")]),
-            "1 Foto ohne GPS ausgewählt"
+            ntr_f("{n} photo selected", "{n} photos selected", 1, &[("n", "1")]),
+            "1 Foto ausgewählt"
         );
         assert_eq!(
-            ntr_f("{n} photo without GPS selected", "{n} photos without GPS selected", 3, &[("n", "3")]),
-            "3 Fotos ohne GPS ausgewählt"
+            ntr_f("{n} photo selected", "{n} photos selected", 3, &[("n", "3")]),
+            "3 Fotos ausgewählt"
         );
     }
 

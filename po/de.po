@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-27 21:11+0100\n"
+"POT-Creation-Date: 2026-12-27 22:03+0100\n"
 "PO-Revision-Date: 2026-12-27 12:29+0100\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -23,19 +23,39 @@ msgid_plural "These {n} photos will receive the position. The files will be modi
 msgstr[0] "Dieses Foto erhält die Position. Die Datei wird verändert."
 msgstr[1] "Diese {n} Fotos erhalten die Position. Die Dateien werden verändert."
 
-#: src/apply_dialog.rs:39
+#: src/apply_dialog.rs:42
+msgid "{n} photo already has a position, which will be replaced."
+msgid_plural "{n} photos already have a position, which will be replaced."
+msgstr[0] "{n} Foto hat schon eine Position, sie wird ersetzt."
+msgstr[1] "{n} Fotos haben schon eine Position, sie wird ersetzt."
+
+#: src/apply_dialog.rs:50
 msgid "Apply coordinates?"
 msgstr "Koordinaten übernehmen?"
 
-#: src/apply_dialog.rs:45
+#: src/apply_dialog.rs:56
 msgid "Apply"
 msgstr "Übernehmen"
 
-#: src/apply_dialog.rs:45
+#: src/apply_dialog.rs:56 src/apply_dialog.rs:94
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: src/apply_dialog.rs:58
+#: src/apply_dialog.rs:83
+msgid "This photo loses its position. The file will be modified."
+msgid_plural "These {n} photos lose their position. The files will be modified."
+msgstr[0] "Dieses Foto verliert seine Position. Die Datei wird verändert."
+msgstr[1] "Diese {n} Fotos verlieren ihre Position. Die Dateien werden verändert."
+
+#: src/apply_dialog.rs:89
+msgid "Remove coordinates?"
+msgstr "Koordinaten löschen?"
+
+#: src/apply_dialog.rs:94
+msgid "Remove"
+msgstr "Löschen"
+
+#: src/apply_dialog.rs:117
 msgid "Date unknown"
 msgstr "Aufnahmedatum unbekannt"
 
@@ -43,93 +63,107 @@ msgstr "Aufnahmedatum unbekannt"
 msgid "Photos at this location ({n})"
 msgstr "Fotos an diesem Ort ({n})"
 
-#: src/main.rs:140
-msgid "No photos without GPS selected"
-msgstr "Keine Fotos ohne GPS ausgewählt"
+#: src/main.rs:138
+msgid "No photos selected"
+msgstr "Keine Fotos ausgewählt"
 
-#: src/main.rs:143
-msgid "{n} photo without GPS selected"
-msgid_plural "{n} photos without GPS selected"
-msgstr[0] "{n} Foto ohne GPS ausgewählt"
-msgstr[1] "{n} Fotos ohne GPS ausgewählt"
+#: src/main.rs:141
+msgid "{n} photo selected"
+msgid_plural "{n} photos selected"
+msgstr[0] "{n} Foto ausgewählt"
+msgstr[1] "{n} Fotos ausgewählt"
 
-#: src/main.rs:219 src/preferences.rs:16
+#: src/main.rs:247 src/preferences.rs:16
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: src/main.rs:294
+#: src/main.rs:339
 msgid "Not all photos could be written"
 msgstr "Nicht alle Fotos konnten geschrieben werden"
 
-#: src/main.rs:297
+#: src/main.rs:342
 msgid "OK"
 msgstr "OK"
 
-#: src/map_view.rs:302
+#: src/map_view.rs:303
 msgid "{n} photos"
 msgstr "{n} Fotos"
 
-#: src/map_view.rs:632
+#: src/map_view.rs:674
 msgid "Apply coordinates…"
 msgstr "Koordinaten übernehmen…"
 
-#: src/map_view.rs:635
+#: src/map_view.rs:677
 msgid "Apply coordinates… ({n} photo)"
 msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] "Koordinaten übernehmen… ({n} Foto)"
 msgstr[1] "Koordinaten übernehmen… ({n} Fotos)"
 
-#: src/map_view.rs:649
+#: src/map_view.rs:691
 msgid "Show group photos…"
 msgstr "Gruppenbilder anzeigen…"
 
-#: src/map_view.rs:925
+#: src/map_view.rs:983
 msgid "Zoom in (double click)"
 msgstr "Hineinzoomen (Doppelklick)"
 
-#: src/map_view.rs:927
+#: src/map_view.rs:985
 msgid "Fan out (double click)"
 msgstr "Auffächern (Doppelklick)"
 
-#: src/photo_panel.rs:76
-msgid "Choose root folder…"
-msgstr "Root-Ordner wählen…"
-
-#: src/photo_panel.rs:80
-msgid "Choose folder"
-msgstr "Ordner wählen"
-
-#: src/photo_panel.rs:311
-msgid "Choose root folder"
-msgstr "Root-Ordner wählen"
-
-#: src/photo_panel.rs:486
-msgid "Reading folder…"
-msgstr "Lese Ordner…"
-
-#: src/photo_panel.rs:503
-msgid "Error: {error}"
-msgstr "Fehler: {error}"
-
-#: src/photo_panel.rs:507
-msgid "Error reading the folder"
-msgstr "Fehler beim Lesen des Ordners"
-
-#: src/photo_panel.rs:525
-msgid "Error reading the photos"
-msgstr "Fehler beim Lesen der Fotos"
-
-#: src/photo_panel.rs:549
-msgid "Loading {loaded} of {total}…"
-msgstr "Lade {loaded} von {total}…"
-
-#: src/photo_panel.rs:558
+#: src/photo_panel.rs:66
 msgid "{total} photo, {with_gps} with GPS"
 msgid_plural "{total} photos, {with_gps} with GPS"
 msgstr[0] "{total} Foto, {with_gps} mit GPS"
 msgstr[1] "{total} Fotos, {with_gps} mit GPS"
 
-#: src/photo_panel.rs:614
+#: src/photo_panel.rs:112
+msgid "Show on map (double click)"
+msgstr "Auf der Karte zeigen (Doppelklick)"
+
+#: src/photo_panel.rs:224
+msgid "Remove coordinates… ({n} photo)"
+msgid_plural "Remove coordinates… ({n} photos)"
+msgstr[0] "Koordinaten löschen… ({n} Foto)"
+msgstr[1] "Koordinaten löschen… ({n} Fotos)"
+
+#: src/photo_panel.rs:230
+msgid "Remove coordinates…"
+msgstr "Koordinaten löschen…"
+
+#: src/photo_panel.rs:260
+msgid "Choose root folder…"
+msgstr "Root-Ordner wählen…"
+
+#: src/photo_panel.rs:264
+msgid "Choose folder"
+msgstr "Ordner wählen"
+
+#: src/photo_panel.rs:504
+msgid "Choose root folder"
+msgstr "Root-Ordner wählen"
+
+#: src/photo_panel.rs:679
+msgid "Reading folder…"
+msgstr "Lese Ordner…"
+
+#: src/photo_panel.rs:696
+msgid "Error: {error}"
+msgstr "Fehler: {error}"
+
+#: src/photo_panel.rs:700
+msgid "Error reading the folder"
+msgstr "Fehler beim Lesen des Ordners"
+
+#: src/photo_panel.rs:717
+msgid "Error reading the photos"
+msgstr "Fehler beim Lesen der Fotos"
+
+#: src/photo_panel.rs:740
+msgid "Loading {loaded} of {total}…"
+msgstr "Lade {loaded} von {total}…"
+
+#: src/photo_panel.rs:801
 msgid "Has GPS data"
 msgstr "Hat GPS-Daten"
 

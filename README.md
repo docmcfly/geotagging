@@ -8,6 +8,7 @@ Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
 
 Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
 
+* 0.5.0 :: ADD: Context menu in the panels. GPS coordinates can be removed, from a panel or a marker, and "Apply coordinates…" now replaces existing positions after a warning. The photo counters follow these changes.
 * 0.4.0 :: UPD: A double click (or `Enter`) on a photo in a panel shows it on the map; a single click only selects. Merged groups fan out on a double click and offer a context menu. The mouse pointer is an arrow while the right button is pressed, the menu opens on release.
 * 0.3.0 :: UPD: Thumbnails in the panels and in the group view show the whole picture in a square box instead of cropping it.
 * 0.2.0 :: ADD: Translation support via gettext. English is the source language, a German translation is included.
@@ -31,7 +32,6 @@ sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev libshu
 ## Limitations
 
 * Only JPEG files (`.jpg`, `.jpeg`).
-* Coordinates can only be applied to photos that have no position yet.
 * No altitude is written.
 * The files are changed directly. There is no backup and no undo.
 * Above a map scale of about 1 km, groups with more than 12 subgroups cannot be fanned out. Zoom in first.
@@ -84,13 +84,18 @@ A double click (or `Enter`) on a photo in a panel centers the map on it and show
 
 ### Applying coordinates
 
-1. Select one or more photos without GPS in the panels (`Ctrl` or `Shift` for several).
+1. Select one or more photos in the panels (`Ctrl` or `Shift` for several).
 2. Right click the place on the map, or a marker with a tip to take over its position. The menu opens when you release the button.
 3. Choose "Apply coordinates…" and confirm.
+
+Selected photos that already have a position get the new one. The confirmation dialog says how many positions will be replaced.
+
+### Removing coordinates
+
+Right click a photo in a panel, or a marker with a tip, and choose "⚠ Remove coordinates…". In a panel this applies only to the photo you clicked. In the panel the menu also offers "Show on map" and opens from the keyboard with the `Menu` key or `Shift+F10`.
 
 If a marker stands for several photos, the context menu also offers "Show group photos…".
 
 ## Known issues
 
-* The photo counter in the panel footer is not updated after coordinates have been written.
 * The compass directions in coordinates (N, S, E, W) are not translated.

@@ -94,4 +94,16 @@ impl PhotoObject {
         self.imp().has_gps.set(true);
         self.notify_has_gps();
     }
+
+    /// Forgets the position (after it has been removed from the file).
+    pub fn clear_gps(&self) {
+        self.imp()
+            .photo
+            .get()
+            .expect("photo is set")
+            .borrow_mut()
+            .gps = None;
+        self.imp().has_gps.set(false);
+        self.notify_has_gps();
+    }
 }

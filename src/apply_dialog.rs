@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 C. Gogolin
 
-//! The confirmation dialog shown before GPS data is written.
+//! The confirmation dialogs shown before GPS data is written or removed.
 
 use adw::prelude::*;
 use gtk::glib;
@@ -28,12 +28,23 @@ pub fn confirm(
     on_confirm: impl Fn(&[PhotoObject], f64, f64) + 'static,
 ) {
     let count = targets.len();
-    let body = ntr_f(
+    let mut body = ntr_f(
         "This photo will receive the position. The file will be modified.",
         "These {n} photos will receive the position. The files will be modified.",
         count as u32,
         &[("n", &count.to_string())],
     );
+    // Overwriting cannot be undone: say so.
+    let replaced = targets.iter().filter(|t| t.photo().gps.is_some()).count();
+    if replaced > 0 {
+        body.push_str("\n\n");
+        body.push_str(&ntr_f(
+            "{n} photo already has a position, which will be replaced.",
+            "{n} photos already have a position, which will be replaced.",
+            replaced as u32,
+            &[("n", &replaced.to_string())],
+        ));
+    }
 
     let dialog = adw::AlertDialog::builder()
         .heading(format!("{}\n{}", tr("Apply coordinates?"), format_coordinate(lat, lon)))
@@ -43,14 +54,62 @@ pub fn confirm(
         .default_response("cancel")
         .build();
     dialog.add_responses(&[("cancel", &tr("Cancel")), ("apply", &tr("Apply"))]);
-    dialog.set_response_appearance("apply", adw::ResponseAppearance::Suggested);
+    dialog.set_response_appearance(
+        "apply",
+        if replaced > 0 {
+            adw::ResponseAppearance::Destructive
+        } else {
+            adw::ResponseAppearance::Suggested
+        },
+    );
+    dialog.set_extra_child(Some(&photo_list(&targets)));
 
-    // List of the affected photos, scrollable when there are many.
+    dialog.connect_response(None, move |_, response| {
+        if response == "apply" {
+            on_confirm(&targets, lat, lon);
+        }
+    });
+    dialog.present(Some(parent));
+}
+
+/// Asks whether the position should really be removed from the photos.
+pub fn confirm_removal(
+    parent: &impl IsA<gtk::Widget>,
+    targets: Vec<PhotoObject>,
+    on_confirm: impl Fn(&[PhotoObject]) + 'static,
+) {
+    let count = targets.len();
+    let body = ntr_f(
+        "This photo loses its position. The file will be modified.",
+        "These {n} photos lose their position. The files will be modified.",
+        count as u32,
+        &[("n", &count.to_string())],
+    );
+    let dialog = adw::AlertDialog::builder()
+        .heading(tr("Remove coordinates?"))
+        .body(body)
+        .close_response("cancel")
+        .default_response("cancel")
+        .build();
+    dialog.add_responses(&[("cancel", &tr("Cancel")), ("remove", &tr("Remove"))]);
+    dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+    dialog.set_extra_child(Some(&photo_list(&targets)));
+
+    dialog.connect_response(None, move |_, response| {
+        if response == "remove" {
+            on_confirm(&targets);
+        }
+    });
+    dialog.present(Some(parent));
+}
+
+/// List of the affected photos, scrollable when there are many.
+fn photo_list(targets: &[PhotoObject]) -> gtk::ScrolledWindow {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
         .build();
-    for target in &targets {
+    for target in targets {
         let photo = target.photo();
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&photo.file_name()))
@@ -76,14 +135,7 @@ pub fn confirm(
         .max_content_height(260)
         .propagate_natural_height(true)
         .build();
-    dialog.set_extra_child(Some(&scroller));
-
-    dialog.connect_response(None, move |_, response| {
-        if response == "apply" {
-            on_confirm(&targets, lat, lon);
-        }
-    });
-    dialog.present(Some(parent));
+    scroller
 }
 
 #[cfg(test)]

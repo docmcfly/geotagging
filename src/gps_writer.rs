@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 C. Gogolin
 
-//! Writes GPS coordinates into the EXIF data of an image file (via gexiv2).
+//! Writes and removes GPS coordinates in the EXIF data of an image file (via gexiv2).
 
 use std::path::Path;
 
@@ -22,6 +22,13 @@ pub fn write_gps(path: &Path, lat: f64, lon: f64) -> Result<(), String> {
     meta.clear_tag("Exif.GPSInfo.GPSAltitude");
     meta.clear_tag("Exif.GPSInfo.GPSAltitudeRef");
 
+    meta.save_to_file(path).map_err(|e| e.to_string())
+}
+
+/// Removes all GPS data from the file. Other metadata is preserved.
+pub fn remove_gps(path: &Path) -> Result<(), String> {
+    let meta = rexiv2::Metadata::new_from_path(path).map_err(|e| e.to_string())?;
+    meta.delete_gps_info();
     meta.save_to_file(path).map_err(|e| e.to_string())
 }
 
@@ -47,6 +54,15 @@ mod tests {
         let (lat, lon) = Photo::load(path.clone()).gps.expect("GPS read");
         assert!((lat - 52.3948).abs() < 1e-4, "lat = {lat}");
         assert!((lon + 9.6346).abs() < 1e-4, "lon = {lon}");
+
+        // Overwriting replaces the old position.
+        write_gps(&path, -10.5, 20.25).unwrap();
+        let (lat, lon) = Photo::load(path.clone()).gps.expect("GPS read");
+        assert!((lat + 10.5).abs() < 1e-4, "lat = {lat}");
+        assert!((lon - 20.25).abs() < 1e-4, "lon = {lon}");
+
+        remove_gps(&path).unwrap();
+        assert_eq!(Photo::load(path.clone()).gps, None);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
