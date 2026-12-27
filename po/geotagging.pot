@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-27 12:40+0100\n"
+"POT-Creation-Date: 2026-12-27 21:11+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -40,7 +40,7 @@ msgstr ""
 msgid "Date unknown"
 msgstr ""
 
-#: src/group_dialog.rs:68
+#: src/group_dialog.rs:88
 msgid "Photos at this location ({n})"
 msgstr ""
 
@@ -66,63 +66,71 @@ msgstr ""
 msgid "OK"
 msgstr ""
 
-#: src/map_view.rs:306
+#: src/map_view.rs:302
 msgid "{n} photos"
 msgstr ""
 
-#: src/map_view.rs:597
+#: src/map_view.rs:632
 msgid "Apply coordinates…"
 msgstr ""
 
-#: src/map_view.rs:600
+#: src/map_view.rs:635
 msgid "Apply coordinates… ({n} photo)"
 msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/map_view.rs:612
+#: src/map_view.rs:649
 msgid "Show group photos…"
 msgstr ""
 
-#: src/photo_panel.rs:75
+#: src/map_view.rs:925
+msgid "Zoom in (double click)"
+msgstr ""
+
+#: src/map_view.rs:927
+msgid "Fan out (double click)"
+msgstr ""
+
+#: src/photo_panel.rs:76
 msgid "Choose root folder…"
 msgstr ""
 
-#: src/photo_panel.rs:79
+#: src/photo_panel.rs:80
 msgid "Choose folder"
 msgstr ""
 
-#: src/photo_panel.rs:285
+#: src/photo_panel.rs:311
 msgid "Choose root folder"
 msgstr ""
 
-#: src/photo_panel.rs:460
+#: src/photo_panel.rs:486
 msgid "Reading folder…"
 msgstr ""
 
-#: src/photo_panel.rs:477
+#: src/photo_panel.rs:503
 msgid "Error: {error}"
 msgstr ""
 
-#: src/photo_panel.rs:481
+#: src/photo_panel.rs:507
 msgid "Error reading the folder"
 msgstr ""
 
-#: src/photo_panel.rs:499
+#: src/photo_panel.rs:525
 msgid "Error reading the photos"
 msgstr ""
 
-#: src/photo_panel.rs:523
+#: src/photo_panel.rs:549
 msgid "Loading {loaded} of {total}…"
 msgstr ""
 
-#: src/photo_panel.rs:529
+#: src/photo_panel.rs:558
 msgid "{total} photo, {with_gps} with GPS"
 msgid_plural "{total} photos, {with_gps} with GPS"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/photo_panel.rs:585
+#: src/photo_panel.rs:614
 msgid "Has GPS data"
 msgstr ""
 

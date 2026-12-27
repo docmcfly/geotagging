@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-27 12:40+0100\n"
+"POT-Creation-Date: 2026-12-27 21:11+0100\n"
 "PO-Revision-Date: 2026-12-27 12:29+0100\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -39,7 +39,7 @@ msgstr "Abbrechen"
 msgid "Date unknown"
 msgstr "Aufnahmedatum unbekannt"
 
-#: src/group_dialog.rs:68
+#: src/group_dialog.rs:88
 msgid "Photos at this location ({n})"
 msgstr "Fotos an diesem Ort ({n})"
 
@@ -65,63 +65,71 @@ msgstr "Nicht alle Fotos konnten geschrieben werden"
 msgid "OK"
 msgstr "OK"
 
-#: src/map_view.rs:306
+#: src/map_view.rs:302
 msgid "{n} photos"
 msgstr "{n} Fotos"
 
-#: src/map_view.rs:597
+#: src/map_view.rs:632
 msgid "Apply coordinates…"
 msgstr "Koordinaten übernehmen…"
 
-#: src/map_view.rs:600
+#: src/map_view.rs:635
 msgid "Apply coordinates… ({n} photo)"
 msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] "Koordinaten übernehmen… ({n} Foto)"
 msgstr[1] "Koordinaten übernehmen… ({n} Fotos)"
 
-#: src/map_view.rs:612
+#: src/map_view.rs:649
 msgid "Show group photos…"
 msgstr "Gruppenbilder anzeigen…"
 
-#: src/photo_panel.rs:75
+#: src/map_view.rs:925
+msgid "Zoom in (double click)"
+msgstr "Hineinzoomen (Doppelklick)"
+
+#: src/map_view.rs:927
+msgid "Fan out (double click)"
+msgstr "Auffächern (Doppelklick)"
+
+#: src/photo_panel.rs:76
 msgid "Choose root folder…"
 msgstr "Root-Ordner wählen…"
 
-#: src/photo_panel.rs:79
+#: src/photo_panel.rs:80
 msgid "Choose folder"
 msgstr "Ordner wählen"
 
-#: src/photo_panel.rs:285
+#: src/photo_panel.rs:311
 msgid "Choose root folder"
 msgstr "Root-Ordner wählen"
 
-#: src/photo_panel.rs:460
+#: src/photo_panel.rs:486
 msgid "Reading folder…"
 msgstr "Lese Ordner…"
 
-#: src/photo_panel.rs:477
+#: src/photo_panel.rs:503
 msgid "Error: {error}"
 msgstr "Fehler: {error}"
 
-#: src/photo_panel.rs:481
+#: src/photo_panel.rs:507
 msgid "Error reading the folder"
 msgstr "Fehler beim Lesen des Ordners"
 
-#: src/photo_panel.rs:499
+#: src/photo_panel.rs:525
 msgid "Error reading the photos"
 msgstr "Fehler beim Lesen der Fotos"
 
-#: src/photo_panel.rs:523
+#: src/photo_panel.rs:549
 msgid "Loading {loaded} of {total}…"
 msgstr "Lade {loaded} von {total}…"
 
-#: src/photo_panel.rs:529
+#: src/photo_panel.rs:558
 msgid "{total} photo, {with_gps} with GPS"
 msgid_plural "{total} photos, {with_gps} with GPS"
 msgstr[0] "{total} Foto, {with_gps} mit GPS"
 msgstr[1] "{total} Fotos, {with_gps} mit GPS"
 
-#: src/photo_panel.rs:585
+#: src/photo_panel.rs:614
 msgid "Has GPS data"
 msgstr "Hat GPS-Daten"
 

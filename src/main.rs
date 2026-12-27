@@ -54,9 +54,9 @@ fn build_ui(app: &adw::Application) {
     let west = photo_panel::photo_panel(0);
     let east = photo_panel::photo_panel(1);
 
-    // A click on a photo in a panel centers the map on it.
+    // A double click (or Enter) on a photo in a panel centers the map on it.
     for panel in [&west, &east] {
-        panel.connect_photo_clicked(clone!(
+        panel.connect_photo_activated(clone!(
             #[weak]
             map,
             move |photo| map.focus_photo(photo)

@@ -59,10 +59,6 @@ const FAN_MAX_CELLS: usize = 12;
 /// that the scale bar (about 100 px) shows about 1 km.
 const FAN_LIMIT_FROM_M_PER_PX: f64 = 10.0;
 
-/// How long to wait for a double click after a click before fanning out
-/// (milliseconds).
-const DOUBLE_CLICK_MS: u64 = 250;
-
 /// Look of the markers. GTK widgets are styled with CSS, much like a web page.
 /// The class names are our own.
 const MARKER_CSS: &str = "
@@ -331,6 +327,28 @@ fn common_panel(photos: &[&PhotoObject]) -> Option<usize> {
         .then_some(first)
 }
 
+/// One mouse pointer per widget of `PhotoMap::cursor_widgets`.
+type Cursors = [Option<gdk::Cursor>; 3];
+
+/// Runs `action` on a double click on a marker. A single click does nothing, but
+/// is claimed too: otherwise the map would react (double click zoom, closing the
+/// fan).
+fn on_double_click(widget: &gtk::Box, action: Rc<dyn Fn()>) {
+    let gesture = gtk::GestureClick::new();
+    gesture.connect_pressed(|gesture, _, _, _| {
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+    });
+    // On release, and only once GTK is idle: the action removes this very marker.
+    // Done on press, the release would reach the map and close the fan again.
+    gesture.connect_released(move |_, n_press, _, _| {
+        if n_press == 2 {
+            let action = Rc::clone(&action);
+            glib::idle_add_local_once(move || action());
+        }
+    });
+    widget.add_controller(gesture);
+}
+
 /// All photos of a 10 m cell with their mean position.
 struct CellGroup {
     lat: f64,
@@ -351,10 +369,7 @@ struct State {
     /// The cells (indices into `cells`) of the fanned-out group while a fan is open.
     /// The map then shows only that.
     fan: Option<Vec<usize>>,
-    /// Counts clicks on fuzzy markers. A double click increments it a second time and
-    /// thereby invalidates the delayed fan-out of the first click.
-    click_generation: u32,
-    /// The photo last clicked in a panel: its group shows it as the thumbnail.
+    /// The photo last activated in a panel: its group shows it as the thumbnail.
     preferred: Option<PhotoObject>,
 }
 
@@ -477,7 +492,26 @@ impl PhotoMap {
 
         // Right click on the empty map: context menu for exactly this point.
         let right_click = gtk::GestureClick::builder().button(3).build();
+        // The pointers from before the button was pressed.
+        let saved: Rc<RefCell<Option<Cursors>>> = Rc::default();
         right_click.connect_pressed(clone!(
+            #[weak]
+            map,
+            #[strong]
+            saved,
+            move |_, _, _, _| *saved.borrow_mut() = Some(map.show_arrow())
+        ));
+        // Also called when the gesture is cancelled, so the arrow never stays.
+        right_click.connect_end(clone!(
+            #[weak]
+            map,
+            move |_, _| {
+                if let Some(cursors) = saved.borrow_mut().take() {
+                    map.restore_cursors(cursors);
+                }
+            }
+        ));
+        right_click.connect_released(clone!(
             #[weak]
             map,
             move |_, _, x, y| {
@@ -485,7 +519,7 @@ impl PhotoMap {
                     return;
                 };
                 let coords = viewport.widget_coords_to_location(&map.widget, x, y);
-                map.show_context_menu(x, y, coords, true, Vec::new());
+                map.show_context_menu(x, y, Some(coords), Vec::new(), None);
             }
         ));
         map.widget.add_controller(right_click);
@@ -511,6 +545,35 @@ impl PhotoMap {
 
     pub fn widget(&self) -> &shumate::SimpleMap {
         &self.widget
+    }
+
+    /// The widgets that may set a mouse pointer of their own over the map.
+    fn cursor_widgets(&self) -> [Option<gtk::Widget>; 3] {
+        [
+            Some(self.widget.clone().upcast()),
+            Some(self.layer.clone().upcast()),
+            self.widget.map().map(|map| map.upcast()),
+        ]
+    }
+
+    /// Shows the arrow over the map and returns the pointers from before.
+    fn show_arrow(&self) -> Cursors {
+        self.cursor_widgets().map(|widget| {
+            let widget = widget?;
+            let previous = widget.cursor();
+            widget.set_cursor_from_name(Some("default"));
+            previous
+        })
+    }
+
+    /// Puts the pointers back. libshumate sets a hand on the inner map itself, so
+    /// simply removing our pointer would lose it.
+    fn restore_cursors(&self, cursors: Cursors) {
+        for (widget, cursor) in self.cursor_widgets().into_iter().zip(cursors) {
+            if let Some(widget) = widget {
+                widget.set_cursor(cursor.as_ref());
+            }
+        }
     }
 
     /// Are there photos with a position on the map?
@@ -539,7 +602,7 @@ impl PhotoMap {
         map.go_to_full_with_duration(lat, lon, zoom, VIEW_CHANGE_MS);
     }
 
-    /// A photo was clicked in a panel: center the map on it, and the group it belongs
+    /// A photo was activated in a panel: center the map on it, and the group it belongs
     /// to shows it as its thumbnail. Photos without a position have nothing to show.
     pub fn focus_photo(&self, photo: &PhotoObject) {
         let Some((lat, lon)) = photo.photo().gps else {
@@ -569,21 +632,23 @@ impl PhotoMap {
         self.hooks.borrow_mut().apply = Some(Rc::new(callback));
     }
 
-    /// Context menu at position (x, y) of the map for the coordinate `coords`.
+    /// Context menu at position (x, y) of the map.
     ///
-    /// With `show_pin` a red dot is shown on the coordinate while the menu is open.
-    /// For an empty map point one could not see what is meant otherwise; a marker
-    /// shows its place itself.
+    /// With `coords` "Apply coordinates…" is offered. `None` for fuzzy markers:
+    /// their position is only a mean, so they are no source.
     ///
-    /// `group` are the photos at this place (empty for an empty map point). If there
-    /// is more than one photo, "Show group photos…" is offered too.
+    /// `group` are the photos at this place. It is empty for an empty map point;
+    /// then a red dot shows which point is meant. With more than one photo "Show
+    /// group photos…" is offered too.
+    ///
+    /// `expand` is the label and action of the double click on a fuzzy marker.
     fn show_context_menu(
         &self,
         x: f64,
         y: f64,
-        coords: (f64, f64),
-        show_pin: bool,
+        coords: Option<(f64, f64)>,
         group: Vec<PhotoObject>,
+        expand: Option<(String, Rc<dyn Fn()>)>,
     ) {
         // Borrow the hooks only briefly and copy the functions (`Rc::clone`) so the
         // RefCell is not locked while foreign code runs.
@@ -605,19 +670,25 @@ impl PhotoMap {
         };
 
         let menu = gio::Menu::new();
-        menu.append(Some(&label_apply_coordinates), Some("ctx.apply"));
+        if coords.is_some() {
+            menu.append(Some(&label_apply_coordinates), Some("ctx.apply"));
+        }
         // With more than one photo at the place: view the photos. `append` returns
         // nothing, so there is no `?` here (that only exists for `Result`/`Option`).
         if group.len() > 1 {
             menu.append(Some(&tr("Show group photos…")), Some("ctx.group-view"));
         }
+        if let Some((label, _)) = &expand {
+            menu.append(Some(label), Some("ctx.expand"));
+        }
+        let show_pin = group.is_empty();
 
         // Without selected photos without GPS there is nothing to apply: the entry stays
         // greyed out.
         let action = gio::SimpleAction::new("apply", None);
         action.set_enabled(count > 0);
         action.connect_activate(move |_, _| {
-            if let Some(apply) = &apply {
+            if let (Some(apply), Some(coords)) = (&apply, coords) {
                 apply(coords.0, coords.1);
             }
         });
@@ -631,6 +702,11 @@ impl PhotoMap {
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&action);
         actions.add_action(&view_action);
+        if let Some((_, expand)) = expand {
+            let expand_action = gio::SimpleAction::new("expand", None);
+            expand_action.connect_activate(move |_, _| expand());
+            actions.add_action(&expand_action);
+        }
 
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
         popover.insert_action_group("ctx", Some(&actions));
@@ -640,7 +716,7 @@ impl PhotoMap {
         popover.set_parent(&self.widget);
         // A popover attached with `set_parent` has to be unparented again. Only after it
         // closed and not in the middle of it, otherwise the action gets lost.
-        let pin = show_pin.then(|| {
+        let pin = coords.filter(|_| show_pin).map(|coords| {
             let pin = shumate::Marker::new();
             pin.set_location(coords.0, coords.1);
             pin.set_hotspot(9.0, 9.0); // center of the 18 px dot
@@ -664,23 +740,24 @@ impl PhotoMap {
         popover.popup();
     }
 
-    /// Right click on a marker: context menu with the coordinate of this marker
-    /// (`Some`), or just swallow the click (`None`, for fuzzy markers: their position
-    /// is only a mean, so they are no source).
+    /// Right click on a marker: context menu, see `show_context_menu`.
     fn attach_context_menu(
         &self,
         widget: &gtk::Box,
         coords: Option<(f64, f64)>,
         group: Vec<PhotoObject>,
+        expand: Option<(String, Rc<dyn Fn()>)>,
     ) {
         let gesture = gtk::GestureClick::builder().button(3).build();
         let map = self.clone();
-        gesture.connect_pressed(clone!(
+        gesture.connect_pressed(|gesture, _, _, _| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+        });
+        gesture.connect_released(clone!(
             #[weak]
             map,
             move |gesture, _, x, y| {
-                gesture.set_state(gtk::EventSequenceState::Claimed);
-                let (Some(coords), Some(marker)) = (coords, gesture.widget()) else {
+                let Some(marker) = gesture.widget() else {
                     return;
                 };
                 // Convert the click position from the marker into map coordinates.
@@ -693,8 +770,8 @@ impl PhotoMap {
                     f64::from(point.x()),
                     f64::from(point.y()),
                     coords,
-                    false,
                     group.clone(),
+                    expand.clone(),
                 );
             }
         ));
@@ -829,7 +906,7 @@ impl PhotoMap {
             let (widget, picture) =
                 group_widget_with_picture(None, photos.len(), MarkerKind::Exact, panel);
             fill_picture(&picture, &photos);
-            self.attach_context_menu(&widget, Some((cell.lat, cell.lon)), cell.photos.clone());
+            self.attach_context_menu(&widget, Some((cell.lat, cell.lon)), cell.photos.clone(), None);
             marker.set_child(Some(&widget));
         } else {
             // Center, weighted by the number of photos per cell.
@@ -858,66 +935,34 @@ impl PhotoMap {
                 // Mouse pointer as a magnifier.
                 widget.set_cursor_from_name(Some("zoom-in"));
             }
-            let positions = members.iter().map(|c| (c.lat, c.lon)).collect();
-            self.attach_context_menu(&widget, None, Vec::new());
-            self.on_merged_click(&widget, cluster.to_vec(), positions, center);
+            let positions: Vec<(f64, f64)> = members.iter().map(|c| (c.lat, c.lon)).collect();
+            // The same action for double click and menu entry.
+            let expand: Rc<dyn Fn()> = {
+                let map = glib::clone::Downgrade::downgrade(self);
+                let cluster = cluster.to_vec();
+                Rc::new(move || {
+                    let Some(map) = glib::clone::Upgrade::upgrade(&map) else {
+                        return;
+                    };
+                    if map.fan_blocked(positions.len(), center.0) {
+                        map.zoom_to_separate(&positions, center);
+                    } else {
+                        map.open_fan(cluster.clone());
+                    }
+                })
+            };
+            let label = if kind == MarkerKind::MergedNeedsZoom {
+                tr("Zoom in (double click)")
+            } else {
+                tr("Fan out (double click)")
+            };
+            let group = photos.iter().map(|&photo| photo.clone()).collect();
+            self.attach_context_menu(&widget, None, group, Some((label, Rc::clone(&expand))));
+            on_double_click(&widget, expand);
             marker.set_child(Some(&widget));
         }
 
         self.layer.add_marker(&marker);
-    }
-
-    /// Clicks on a fuzzy marker. Double click: zoom in until its cells no longer
-    /// overlap. Single click: fan out, but only after a short wait so that a double
-    /// click does not remove the marker first. At large scales only up to
-    /// `FAN_MAX_CELLS` subgroups.
-    fn on_merged_click(
-        &self,
-        widget: &gtk::Box,
-        cluster: Vec<usize>,
-        positions: Vec<(f64, f64)>,
-        center: (f64, f64),
-    ) {
-        let gesture = gtk::GestureClick::new();
-        let map = self.clone();
-        gesture.connect_pressed(clone!(
-            #[weak]
-            map,
-            move |gesture, n_press, _x, _y| {
-                // Tell the event that we handle it. Otherwise the map reacts as well
-                // (double-click zoom, closing the fan).
-                gesture.set_state(gtk::EventSequenceState::Claimed);
-
-                let generation = {
-                    let mut state = map.state.borrow_mut();
-                    state.click_generation += 1;
-                    state.click_generation
-                };
-                if n_press == 2 {
-                    map.zoom_to_separate(&positions, center);
-                } else if n_press == 1 {
-                    if map.fan_blocked(positions.len(), center.0) {
-                        return;
-                    }
-                    let cluster = cluster.clone();
-                    glib::timeout_add_local_once(
-                        std::time::Duration::from_millis(DOUBLE_CLICK_MS),
-                        clone!(
-                            #[weak]
-                            map,
-                            move || {
-                                // Another click in the meantime? Then this is a double click, which takes
-                                // precedence.
-                                if map.state.borrow().click_generation == generation {
-                                    map.open_fan(cluster);
-                                }
-                            }
-                        ),
-                    );
-                }
-            }
-        ));
-        widget.add_controller(gesture);
     }
 
     /// The zoom level changed: an open fan no longer fits (its pixel distances are
@@ -1019,7 +1064,7 @@ impl PhotoMap {
             });
             widget.add_controller(swallow);
             // The real coordinate of the cell, not the slot in the fan.
-            self.attach_context_menu(&widget, Some((cell.lat, cell.lon)), cell.photos.clone());
+            self.attach_context_menu(&widget, Some((cell.lat, cell.lon)), cell.photos.clone(), None);
             marker.set_child(Some(&widget));
             self.layer.add_marker(&marker);
         }
@@ -1181,6 +1226,20 @@ mod tests {
         gtk::init().expect("GTK needs a display (xvfb-run -a cargo test)");
         marker_size_does_not_depend_on_thumbnail_size();
         marker_frames_carry_the_panel_class();
+        right_click_keeps_the_hand_pointer();
+    }
+
+    /// The arrow is only borrowed: afterwards libshumate's hand is back.
+    fn right_click_keeps_the_hand_pointer() {
+        let map = PhotoMap::new();
+        let inner = map.widget.map().expect("SimpleMap has a map");
+        let name = || inner.cursor().and_then(|cursor| cursor.name());
+        let before = name();
+
+        let saved = map.show_arrow();
+        assert_eq!(name().as_deref(), Some("default"));
+        map.restore_cursors(saved);
+        assert_eq!(name(), before);
     }
 
     /// All widgets below `widget` that carry the CSS class.

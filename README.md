@@ -8,6 +8,7 @@ Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
 
 Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
 
+* 0.4.0 :: UPD: A double click (or `Enter`) on a photo in a panel shows it on the map; a single click only selects. Merged groups fan out on a double click and offer a context menu. The mouse pointer is an arrow while the right button is pressed, the menu opens on release.
 * 0.3.0 :: UPD: Thumbnails in the panels and in the group view show the whole picture in a square box instead of cropping it.
 * 0.2.0 :: ADD: Translation support via gettext. English is the source language, a German translation is included.
 * 0.2.0 :: DOC: README added, code comments in English, SPDX license headers.
@@ -75,15 +76,16 @@ While no folder is loaded, the map shows the region of your time zone, or your l
 
 Photos within 10 m form a group. Groups that would overlap on screen are merged into one marker:
 
-* Double click zooms in until the groups separate.
-* Single click fans the groups out on a circle, with lines to their real positions. A click on the empty map or `Escape` closes the fan.
+* Double click fans the groups out on a circle, with lines to their real positions. A click on the empty map or `Escape` closes the fan.
+* At large scales with more than 12 subgroups the marker shows a magnifier; a double click then zooms in until the groups separate.
+* Right click offers the same, and "Show group photos…".
 
-Clicking a photo in a panel centers the map on it and shows it as the thumbnail of its group.
+A double click (or `Enter`) on a photo in a panel centers the map on it and shows it as the thumbnail of its group.
 
 ### Applying coordinates
 
 1. Select one or more photos without GPS in the panels (`Ctrl` or `Shift` for several).
-2. Right click the place on the map, or a marker with a tip to take over its position.
+2. Right click the place on the map, or a marker with a tip to take over its position. The menu opens when you release the button.
 3. Choose "Apply coordinates…" and confirm.
 
 If a marker stands for several photos, the context menu also offers "Show group photos…".

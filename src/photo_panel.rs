@@ -25,14 +25,15 @@ pub struct PhotoPanel {
     /// The selection in the grid (multiple selection). The map queries it when
     /// coordinates are to be applied.
     pub selection: gtk::MultiSelection,
-    /// Whoever wants to be informed about clicks on a photo (the map).
-    clicked: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>>,
+    /// Whoever wants to be informed when a photo is activated (the map).
+    activated: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>>,
 }
 
 impl PhotoPanel {
-    /// Called when a photo in the grid is clicked. Selection keeps working as usual.
-    pub fn connect_photo_clicked(&self, callback: impl Fn(&PhotoObject) + 'static) {
-        *self.clicked.borrow_mut() = Some(Rc::new(callback));
+    /// Called when a photo in the grid is activated: double click or `Enter`. A
+    /// single click only selects.
+    pub fn connect_photo_activated(&self, callback: impl Fn(&PhotoObject) + 'static) {
+        *self.activated.borrow_mut() = Some(Rc::new(callback));
     }
 }
 
@@ -132,12 +133,30 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     // --- Middle: grid ---
     // MultiSelection: allows selecting several items (Ctrl/Shift).
     let selection = gtk::MultiSelection::new(Some(store.clone()));
-    let clicked: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>> = Rc::default();
+    let activated: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>> = Rc::default();
     let grid = gtk::GridView::builder()
         .model(&selection)
-        .factory(&thumbnail_factory(&zoom, &clicked))
+        .factory(&thumbnail_factory(&zoom))
         .max_columns(12)
         .build();
+    // The GridView emits "activate" on a double click and on `Enter`, so the
+    // keyboard works without extra code.
+    grid.connect_activate(clone!(
+        #[strong]
+        activated,
+        move |grid, position| {
+            let photo = grid
+                .model()
+                .and_then(|model| model.item(position))
+                .and_downcast::<PhotoObject>();
+            // Copy the function first and call it afterwards, so that the RefCell is not
+            // locked while foreign code runs.
+            let callback = activated.borrow().clone();
+            if let (Some(photo), Some(callback)) = (photo, callback) {
+                callback(&photo);
+            }
+        }
+    ));
     let scroller = gtk::ScrolledWindow::builder()
         .child(&grid)
         .vexpand(true)
@@ -264,7 +283,7 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         widget: view,
         store,
         selection,
-        clicked,
+        activated,
     }
 }
 
@@ -554,14 +573,10 @@ fn load_folder(
 ///   setup  = build a cell ONCE
 ///   bind   = fill the cell with the data of a photo (happens often)
 ///   unbind = clean up before the cell gets another photo
-fn thumbnail_factory(
-    zoom: &gtk::Adjustment,
-    clicked: &Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>>,
-) -> gtk::SignalListItemFactory {
+fn thumbnail_factory(zoom: &gtk::Adjustment) -> gtk::SignalListItemFactory {
     install_panel_css();
     let factory = gtk::SignalListItemFactory::new();
     let zoom = zoom.clone();
-    let clicked = Rc::clone(clicked);
 
     factory.connect_setup(move |_, item| {
         let item = item
@@ -612,33 +627,6 @@ fn thumbnail_factory(
                 .sync_create()
                 .build();
         }
-
-        // A click reports the cell's photo to the map. The gesture does not claim the
-        // event, so selection works as before. The cell holds the gesture, hence only a
-        // weak reference to the ListItem (otherwise a cycle: item -> cell -> gesture ->
-        // item).
-        let click = gtk::GestureClick::new();
-        click.connect_pressed(clone!(
-            #[weak]
-            item,
-            #[strong]
-            clicked,
-            move |_, n_press, _, _| {
-                if n_press != 1 {
-                    return;
-                }
-                let Some(photo) = item.item().and_downcast::<PhotoObject>() else {
-                    return;
-                };
-                // Copy the function first and call it afterwards, so that the RefCell is not
-                // locked while foreign code runs.
-                let callback = clicked.borrow().clone();
-                if let Some(callback) = callback {
-                    callback(&photo);
-                }
-            }
-        ));
-        cell.add_controller(click);
 
         item.set_child(Some(&cell));
 

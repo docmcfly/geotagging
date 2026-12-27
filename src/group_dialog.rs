@@ -10,6 +10,7 @@ use crate::i18n::tr_f;
 use crate::photo_object::PhotoObject;
 use crate::thumbnails;
 
+/// Edge length of a thumbnail in this dialog (pixels).
 const CELL_PX: i32 = 128;
 
 pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
@@ -36,10 +37,8 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
             .width_request(CELL_PX)
             .height_request(CELL_PX)
             .build();
-        // `width_request` only sets the MINIMUM. The marker layer asks for the natural
-        // size, which for a Picture is the image size (256 px). `adw::Clamp` caps the
-        // natural size: one for the width, one for the height. Without this cap every
-        // marker would be as large as its thumbnail (see the test below).
+        // The size request is the minimum, the two clamps are the maximum: a fixed
+        // square.
         let clamp_width = adw::Clamp::builder()
             .orientation(gtk::Orientation::Horizontal)
             .maximum_size(CELL_PX)
