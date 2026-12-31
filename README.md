@@ -8,6 +8,8 @@ Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
 
 Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
 
+* 0.6.0 :: UPD: After coordinates have been applied, the selection in the panels is cleared.
+* 0.6.0 :: ADD: A photo can be viewed large, from a panel or from the map, in its own window with zoom and paging, or opened in the image viewer of the system.
 * 0.5.0 :: ADD: Context menu in the panels. GPS coordinates can be removed, from a panel or a marker, and "Apply coordinates…" now replaces existing positions after a warning. The photo counters follow these changes.
 * 0.4.0 :: UPD: A double click (or `Enter`) on a photo in a panel shows it on the map; a single click only selects. Merged groups fan out on a double click and offer a context menu. The mouse pointer is an arrow while the right button is pressed, the menu opens on release.
 * 0.3.0 :: UPD: Thumbnails in the panels and in the group view show the whole picture in a square box instead of cropping it.
@@ -70,7 +72,18 @@ Thumbnails are square and always show the whole picture; the free space is shade
 
 Photos with GPS coordinates carry a marker in the panel. The footer shows the number of photos and changes the thumbnail size.
 
+### Looking at a photo
+
+Right click a photo in a panel:
+
+* "View large" opens it in a window of its own, so that you can compare details with the map. The next photo is shown in the same window, and you can page through all photos of the panel.
+* "Open externally…" opens it in the image viewer of your system.
+
+In the large view the mouse wheel zooms, dragging moves the picture and a double click switches between the whole picture and the original size. Keys: `+` and `-` zoom, `0` fits the picture to the window, `1` shows the original size, `Page Up` and `Page Down` show the previous and next photo, `Escape` closes. The left and right arrow keys page as long as the whole picture is visible; in a zoomed picture the arrow keys move it.
+
 ### The map
+
+"View large" is also in the context menu of a marker, and a click on a picture in "Show group photos…" opens it large. Both page through the photos of that place.
 
 While no folder is loaded, the map shows the region of your time zone, or your location if GeoClue provides it.
 
@@ -88,7 +101,7 @@ A double click (or `Enter`) on a photo in a panel centers the map on it and show
 2. Right click the place on the map, or a marker with a tip to take over its position. The menu opens when you release the button.
 3. Choose "Apply coordinates…" and confirm.
 
-Selected photos that already have a position get the new one. The confirmation dialog says how many positions will be replaced.
+Afterwards the selection is cleared, so the next coordinate does not hit the same photos by mistake. Selected photos that already have a position get the new one. The confirmation dialog says how many positions will be replaced.
 
 ### Removing coordinates
 

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 C. Gogolin
 
-//! Shows all photos of a group (one location) as thumbnails.
+//! Shows all photos of a group (one location) as thumbnails. A click on one opens
+//! the large view.
 
 use adw::prelude::*;
 use gtk::glib;
 
 use crate::i18n::tr_f;
 use crate::photo_object::PhotoObject;
+use crate::photo_viewer;
 use crate::thumbnails;
 
 /// Edge length of a thumbnail in this dialog (pixels).
@@ -83,6 +85,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
             .build(),
     ));
 
+    let list = photo_viewer::list_of(photos);
     let dialog = adw::Dialog::builder()
         .title(glib::markup_escape_text(&tr_f(
             "Photos at this location ({n})",
@@ -92,5 +95,20 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
         .content_height(520)
         .child(&view)
         .build();
+    // A click or `Enter` on a thumbnail. The dialog closes, because it would keep
+    // the map locked next to the large view.
+    let weak = ObjectExt::downgrade(&dialog);
+    grid.connect_child_activated(move |_, child| {
+        let photo = u32::try_from(child.index())
+            .ok()
+            .and_then(|i| list.item(i))
+            .and_downcast::<PhotoObject>();
+        if let Some(photo) = photo {
+            photo_viewer::show(&photo, &list);
+            if let Some(dialog) = weak.upgrade() {
+                dialog.close();
+            }
+        }
+    });
     dialog.present(Some(parent));
 }

@@ -12,6 +12,7 @@ use gtk::{gdk, gio, glib, pango};
 use crate::i18n::{ntr_f, tr, tr_f};
 use crate::photo::{self, Photo};
 use crate::photo_object::PhotoObject;
+use crate::photo_viewer;
 use crate::thumbnails;
 
 /// Builds a complete photo panel: header bar (choose folder), thumbnail grid,
@@ -121,11 +122,26 @@ impl MenuContext {
 
         let menu = gio::Menu::new();
         menu.append(Some(&tr("Show on map (double click)")), Some("ctx.show"));
+        menu.append(Some(&tr("View large")), Some("ctx.view"));
+        menu.append(Some(&tr("Open externally…")), Some("ctx.external"));
         // A section of its own separates the destructive entry.
         let danger = gio::Menu::new();
         danger.append(Some(&remove_label(with_gps.len())), Some("ctx.remove"));
         menu.append_section(None, &danger);
 
+        // Both act on the clicked photo only.
+        let view = gio::SimpleAction::new("view", None);
+        let photo = clicked.clone();
+        let photos = self.selection.clone();
+        view.connect_activate(move |_, _| photo_viewer::show(&photo, &photos));
+        let external = gio::SimpleAction::new("external", None);
+        let photo = clicked.clone();
+        let parent = ObjectExt::downgrade(host); // weak: the menu hangs on the host
+        external.connect_activate(move |_, _| {
+            if let Some(parent) = parent.upgrade() {
+                photo_viewer::open_externally(&parent, &photo.photo().path);
+            }
+        });
         let show = gio::SimpleAction::new("show", None);
         show.set_enabled(clicked.photo().gps.is_some());
         let activated = self.activated.borrow().clone();
@@ -144,6 +160,8 @@ impl MenuContext {
         });
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&show);
+        actions.add_action(&view);
+        actions.add_action(&external);
         actions.add_action(&remove);
 
         let popover = gtk::PopoverMenu::from_model(Some(&menu));

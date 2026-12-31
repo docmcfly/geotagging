@@ -13,6 +13,7 @@ use shumate::prelude::*;
 use crate::i18n::{ntr_f, tr, tr_f};
 use crate::photo_object::PhotoObject;
 use crate::photo_panel::remove_label;
+use crate::photo_viewer;
 use crate::{group_dialog, grouping, locate, thumbnails};
 
 /// Photos within this distance count as "at the same place". This absorbs the
@@ -689,6 +690,9 @@ impl PhotoMap {
         if coords.is_some() {
             menu.append(Some(&label_apply_coordinates), Some("ctx.apply"));
         }
+        if !group.is_empty() {
+            menu.append(Some(&tr("View large")), Some("ctx.view"));
+        }
         // With more than one photo at the place: view the photos. `append` returns
         // nothing, so there is no `?` here (that only exists for `Result`/`Option`).
         if group.len() > 1 {
@@ -720,6 +724,20 @@ impl PhotoMap {
                 remove(targets.clone());
             }
         });
+        // The large view starts with the photo the marker shows and pages through the
+        // photos of this place.
+        let large_action = gio::SimpleAction::new("view", None);
+        let photos = group.clone();
+        let preferred = self.state.borrow().preferred.clone();
+        large_action.connect_activate(move |_, _| {
+            let first = preferred
+                .as_ref()
+                .filter(|p| photos.contains(p))
+                .or_else(|| photos.first());
+            if let Some(first) = first {
+                photo_viewer::show(first, &photo_viewer::list_of(&photos));
+            }
+        });
         let view_action = gio::SimpleAction::new("group-view", None);
         let parent = ObjectExt::downgrade(&self.widget); // weak: the menu hangs on the map
         view_action.connect_activate(move |_, _| {
@@ -730,6 +748,7 @@ impl PhotoMap {
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&action);
         actions.add_action(&view_action);
+        actions.add_action(&large_action);
         actions.add_action(&remove_action);
         if let Some((_, expand)) = expand {
             let expand_action = gio::SimpleAction::new("expand", None);
@@ -1267,6 +1286,7 @@ mod tests {
         marker_frames_carry_the_panel_class();
         right_click_keeps_the_hand_pointer();
         crate::photo_panel::check_menu_targets();
+        crate::photo_viewer::check_viewer();
     }
 
     /// The arrow is only borrowed: afterwards libshumate's hand is back.

@@ -14,6 +14,7 @@ mod map_view;
 mod photo;
 mod photo_object;
 mod photo_panel;
+mod photo_viewer;
 mod preferences;
 mod settings;
 mod thumbnails;
@@ -193,8 +194,16 @@ fn build_ui(app: &adw::Application) {
                 after_change,
                 #[strong]
                 parent,
+                #[strong]
+                west_selection,
+                #[strong]
+                east_selection,
                 move |photos: &[photo_object::PhotoObject], lat: f64, lon: f64| {
                     write_coordinates(&parent, photos, lat, lon);
+                    // The job is done: a selection that stays would easily receive the
+                    // next coordinate by mistake. Cancelling keeps it.
+                    west_selection.unselect_all();
+                    east_selection.unselect_all();
                     after_change();
                 }
             );
@@ -278,6 +287,12 @@ fn build_ui(app: &adw::Application) {
     ));
     app.add_action(&preferences);
     app.set_accels_for_action("app.preferences", &["<Control>comma"]);
+
+    // The photo viewer is a window of its own: it goes when the main window goes.
+    window.connect_close_request(|_| {
+        photo_viewer::close();
+        glib::Propagation::Proceed
+    });
 
     window.present();
 

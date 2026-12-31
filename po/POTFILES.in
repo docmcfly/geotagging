@@ -5,3 +5,4 @@ src/main.rs
 src/map_view.rs
 src/photo_panel.rs
 src/preferences.rs
+src/photo_viewer.rs

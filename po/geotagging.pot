@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-27 22:04+0100\n"
+"POT-Creation-Date: 2026-12-31 13:22+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -56,116 +56,156 @@ msgstr ""
 msgid "Remove"
 msgstr ""
 
-#: src/apply_dialog.rs:117
+#: src/apply_dialog.rs:117 src/photo_viewer.rs:356
 msgid "Date unknown"
 msgstr ""
 
-#: src/group_dialog.rs:88
+#: src/group_dialog.rs:91
 msgid "Photos at this location ({n})"
 msgstr ""
 
-#: src/main.rs:138
+#: src/main.rs:139
 msgid "No photos selected"
 msgstr ""
 
-#: src/main.rs:141
+#: src/main.rs:142
 msgid "{n} photo selected"
 msgid_plural "{n} photos selected"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:247 src/preferences.rs:16
+#: src/main.rs:248 src/preferences.rs:16
 msgid "Preferences"
 msgstr ""
 
-#: src/main.rs:339
+#: src/main.rs:346
 msgid "Not all photos could be written"
 msgstr ""
 
-#: src/main.rs:342
+#: src/main.rs:349 src/photo_viewer.rs:96
 msgid "OK"
 msgstr ""
 
-#: src/map_view.rs:303
+#: src/map_view.rs:304
 msgid "{n} photos"
 msgstr ""
 
-#: src/map_view.rs:674
+#: src/map_view.rs:675
 msgid "Apply coordinates…"
 msgstr ""
 
-#: src/map_view.rs:677
+#: src/map_view.rs:678
 msgid "Apply coordinates… ({n} photo)"
 msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/map_view.rs:691
+#: src/map_view.rs:694 src/photo_panel.rs:125
+msgid "View large"
+msgstr ""
+
+#: src/map_view.rs:699
 msgid "Show group photos…"
 msgstr ""
 
-#: src/map_view.rs:983
+#: src/map_view.rs:1008
 msgid "Zoom in (double click)"
 msgstr ""
 
-#: src/map_view.rs:985
+#: src/map_view.rs:1010
 msgid "Fan out (double click)"
 msgstr ""
 
-#: src/photo_panel.rs:66
+#: src/photo_panel.rs:67
 msgid "{total} photo, {with_gps} with GPS"
 msgid_plural "{total} photos, {with_gps} with GPS"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/photo_panel.rs:112
+#: src/photo_panel.rs:124
 msgid "Show on map (double click)"
 msgstr ""
 
-#: src/photo_panel.rs:224
+#: src/photo_panel.rs:126 src/photo_viewer.rs:145
+msgid "Open externally…"
+msgstr ""
+
+#: src/photo_panel.rs:255
 msgid "Remove coordinates… ({n} photo)"
 msgid_plural "Remove coordinates… ({n} photos)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/photo_panel.rs:230
+#: src/photo_panel.rs:261
 msgid "Remove coordinates…"
 msgstr ""
 
-#: src/photo_panel.rs:260
+#: src/photo_panel.rs:291
 msgid "Choose root folder…"
 msgstr ""
 
-#: src/photo_panel.rs:264
+#: src/photo_panel.rs:295
 msgid "Choose folder"
 msgstr ""
 
-#: src/photo_panel.rs:504
+#: src/photo_panel.rs:541
 msgid "Choose root folder"
 msgstr ""
 
-#: src/photo_panel.rs:679
+#: src/photo_panel.rs:716
 msgid "Reading folder…"
 msgstr ""
 
-#: src/photo_panel.rs:696
+#: src/photo_panel.rs:733
 msgid "Error: {error}"
 msgstr ""
 
-#: src/photo_panel.rs:700
+#: src/photo_panel.rs:737
 msgid "Error reading the folder"
 msgstr ""
 
-#: src/photo_panel.rs:717
+#: src/photo_panel.rs:754
 msgid "Error reading the photos"
 msgstr ""
 
-#: src/photo_panel.rs:740
+#: src/photo_panel.rs:777
 msgid "Loading {loaded} of {total}…"
 msgstr ""
 
-#: src/photo_panel.rs:801
+#: src/photo_panel.rs:838
 msgid "Has GPS data"
+msgstr ""
+
+#: src/photo_viewer.rs:93
+msgid "The photo could not be opened"
+msgstr ""
+
+#: src/photo_viewer.rs:142
+msgid "Zoom out (-)"
+msgstr ""
+
+#: src/photo_viewer.rs:143
+msgid "Fit to window (0)"
+msgstr ""
+
+#: src/photo_viewer.rs:144
+msgid "Zoom in (+)"
+msgstr ""
+
+#: src/photo_viewer.rs:146
+msgid "Previous photo (Page Up)"
+msgstr ""
+
+#: src/photo_viewer.rs:147
+msgid "Next photo (Page Down)"
+msgstr ""
+
+#: src/photo_viewer.rs:174
+msgid "The picture could not be loaded"
+msgstr ""
+
+#: src/photo_viewer.rs:359
+msgid "{position} of {count} · {date}"
 msgstr ""
 
 #: src/preferences.rs:19
