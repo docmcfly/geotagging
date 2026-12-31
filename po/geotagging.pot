@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 13:22+0100\n"
+"POT-Creation-Date: 2026-12-31 14:17+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -64,25 +64,25 @@ msgstr ""
 msgid "Photos at this location ({n})"
 msgstr ""
 
-#: src/main.rs:139
+#: src/main.rs:140
 msgid "No photos selected"
 msgstr ""
 
-#: src/main.rs:142
+#: src/main.rs:143
 msgid "{n} photo selected"
 msgid_plural "{n} photos selected"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:248 src/preferences.rs:16
+#: src/main.rs:261 src/preferences.rs:20
 msgid "Preferences"
 msgstr ""
 
-#: src/main.rs:346
+#: src/main.rs:361
 msgid "Not all photos could be written"
 msgstr ""
 
-#: src/main.rs:349 src/photo_viewer.rs:96
+#: src/main.rs:364 src/photo_viewer.rs:96
 msgid "OK"
 msgstr ""
 
@@ -100,7 +100,7 @@ msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/map_view.rs:694 src/photo_panel.rs:125
+#: src/map_view.rs:694 src/photo_panel.rs:144
 msgid "View large"
 msgstr ""
 
@@ -116,63 +116,87 @@ msgstr ""
 msgid "Fan out (double click)"
 msgstr ""
 
-#: src/photo_panel.rs:67
+#: src/photo_panel.rs:83
 msgid "{total} photo, {with_gps} with GPS"
 msgid_plural "{total} photos, {with_gps} with GPS"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/photo_panel.rs:124
+#: src/photo_panel.rs:143
 msgid "Show on map (double click)"
 msgstr ""
 
-#: src/photo_panel.rs:126 src/photo_viewer.rs:145
+#: src/photo_panel.rs:146
+msgid "View large (double click)"
+msgstr ""
+
+#: src/photo_panel.rs:148 src/photo_viewer.rs:145
 msgid "Open externally…"
 msgstr ""
 
-#: src/photo_panel.rs:255
+#: src/photo_panel.rs:276
 msgid "Remove coordinates… ({n} photo)"
 msgid_plural "Remove coordinates… ({n} photos)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/photo_panel.rs:261
+#: src/photo_panel.rs:282
 msgid "Remove coordinates…"
 msgstr ""
 
-#: src/photo_panel.rs:291
+#: src/photo_panel.rs:297
+msgid "Name"
+msgstr ""
+
+#: src/photo_panel.rs:298
+msgid "Date taken"
+msgstr ""
+
+#: src/photo_panel.rs:299
+msgid "Without coordinates first"
+msgstr ""
+
+#: src/photo_panel.rs:300
+msgid "With coordinates first"
+msgstr ""
+
+#: src/photo_panel.rs:333
+msgid "Sort photos"
+msgstr ""
+
+#: src/photo_panel.rs:371
 msgid "Choose root folder…"
 msgstr ""
 
-#: src/photo_panel.rs:295
+#: src/photo_panel.rs:375 src/preferences.rs:96 src/preferences.rs:130
 msgid "Choose folder"
 msgstr ""
 
-#: src/photo_panel.rs:541
+#: src/photo_panel.rs:701
 msgid "Choose root folder"
 msgstr ""
 
-#: src/photo_panel.rs:716
+#: src/photo_panel.rs:761
 msgid "Reading folder…"
 msgstr ""
 
-#: src/photo_panel.rs:733
+#: src/photo_panel.rs:778
 msgid "Error: {error}"
 msgstr ""
 
-#: src/photo_panel.rs:737
+#: src/photo_panel.rs:782
 msgid "Error reading the folder"
 msgstr ""
 
-#: src/photo_panel.rs:754
+#: src/photo_panel.rs:799
 msgid "Error reading the photos"
 msgstr ""
 
-#: src/photo_panel.rs:777
+#: src/photo_panel.rs:822
 msgid "Loading {loaded} of {total}…"
 msgstr ""
 
-#: src/photo_panel.rs:838
+#: src/photo_panel.rs:883
 msgid "Has GPS data"
 msgstr ""
 
@@ -208,22 +232,42 @@ msgstr ""
 msgid "{position} of {count} · {date}"
 msgstr ""
 
-#: src/preferences.rs:19
+#: src/preferences.rs:23
 msgid "Appearance"
 msgstr ""
 
-#: src/preferences.rs:24
+#: src/preferences.rs:28
 msgid "Panel colors"
 msgstr ""
 
-#: src/preferences.rs:26
+#: src/preferences.rs:30
 msgid "Photos on the map get a frame in the color of the panel they come from."
 msgstr ""
 
-#: src/preferences.rs:29
+#: src/preferences.rs:33 src/preferences.rs:57
 msgid "Left panel"
 msgstr ""
 
-#: src/preferences.rs:29
+#: src/preferences.rs:33 src/preferences.rs:57
 msgid "Right panel"
+msgstr ""
+
+#: src/preferences.rs:54
+msgid "Folders"
+msgstr ""
+
+#: src/preferences.rs:74
+msgid "The panel shows these folders again at the next start."
+msgstr ""
+
+#: src/preferences.rs:76
+msgid "Root folder"
+msgstr ""
+
+#: src/preferences.rs:77
+msgid "Shown folder"
+msgstr ""
+
+#: src/preferences.rs:86
+msgid "None yet"
 msgstr ""

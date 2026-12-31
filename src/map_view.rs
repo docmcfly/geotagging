@@ -1287,6 +1287,7 @@ mod tests {
         right_click_keeps_the_hand_pointer();
         crate::photo_panel::check_menu_targets();
         crate::photo_viewer::check_viewer();
+        crate::folder_tree::check_reveal();
     }
 
     /// The arrow is only borrowed: afterwards libshumate's hand is back.

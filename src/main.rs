@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 mod apply_dialog;
+mod folder_tree;
 mod gps_writer;
 mod group_dialog;
 mod grouping;
@@ -33,6 +34,7 @@ const APP_ID: &str = "net.cylancer.Geotagging";
 fn main() -> glib::ExitCode {
     // Set up the language before the first translated text is needed.
     i18n::init();
+    gps_writer::init_logging();
 
     let app = adw::Application::builder().application_id(APP_ID).build();
 
@@ -52,8 +54,8 @@ fn build_ui(app: &adw::Application) {
     let map = map_view::PhotoMap::new();
 
     // --- WEST and EAST: two independent photo panels ---
-    let west = photo_panel::photo_panel(0);
-    let east = photo_panel::photo_panel(1);
+    let west = photo_panel::photo_panel(0, &settings);
+    let east = photo_panel::photo_panel(1, &settings);
 
     // A double click (or Enter) on a photo in a panel centers the map on it.
     for panel in [&west, &east] {
@@ -157,12 +159,16 @@ fn build_ui(app: &adw::Application) {
     // recompute the counters. The GPS symbol in the panels updates itself.
     let after_change: Rc<dyn Fn()> = {
         let panel_counters = [&west, &east].map(|p| (p.count_label.clone(), p.store.clone()));
+        let sorters = [west.sorter(), east.sorter()];
         let update_label = update_label.clone();
         let map = glib::clone::Downgrade::downgrade(&map);
         let all_photos = all_photos.clone();
         Rc::new(move || {
             if let Some(map) = glib::clone::Upgrade::upgrade(&map) {
                 map.refresh_photos(all_photos.upcast_ref());
+            }
+            for sorter in &sorters {
+                sorter.changed(gtk::SorterChange::Different);
             }
             for (label, store) in &panel_counters {
                 photo_panel::update_counter(label, store);
@@ -283,7 +289,9 @@ fn build_ui(app: &adw::Application) {
         window,
         #[strong]
         settings,
-        move |_, _| preferences::show(&window, &settings)
+        #[strong(rename_to = openers)]
+        [west.opener(), east.opener()],
+        move |_, _| preferences::show(&window, &settings, &openers)
     ));
     app.add_action(&preferences);
     app.set_accels_for_action("app.preferences", &["<Control>comma"]);

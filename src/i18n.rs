@@ -12,6 +12,7 @@
 
 use std::path::PathBuf;
 
+use gtk::glib;
 use gettextrs::{
     LocaleCategory, bind_textdomain_codeset, bindtextdomain, gettext, ngettext, setlocale,
     textdomain,
@@ -29,7 +30,7 @@ pub fn init() {
         setlocale(LocaleCategory::LcAll, "");
     }
     if let Err(error) = bindtextdomain(DOMAIN, locale_dir()) {
-        eprintln!("Translations not found: {error}");
+        glib::g_warning!("geotagging", "Translations not found: {error}");
     }
     let _ = bind_textdomain_codeset(DOMAIN, "UTF-8");
     let _ = textdomain(DOMAIN);

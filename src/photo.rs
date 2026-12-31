@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 C. Gogolin
 
+use std::cmp::Ordering;
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -76,6 +77,61 @@ impl Photo {
             None => "unbekannt".to_string(),
         };
         format!("{}  {}  {}  Größe: {}", self.file_name(), taken, gps, size)
+    }
+}
+
+/// How the photos in a panel are sorted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SortOrder {
+    #[default]
+    Name,
+    Date,
+    WithoutGpsFirst,
+    WithGpsFirst,
+}
+
+impl SortOrder {
+    pub const ALL: [SortOrder; 4] = [
+        SortOrder::Name,
+        SortOrder::Date,
+        SortOrder::WithoutGpsFirst,
+        SortOrder::WithGpsFirst,
+    ];
+
+    /// The name in the settings file and in the menu action.
+    pub fn key(self) -> &'static str {
+        match self {
+            SortOrder::Name => "name",
+            SortOrder::Date => "date",
+            SortOrder::WithoutGpsFirst => "without-gps",
+            SortOrder::WithGpsFirst => "with-gps",
+        }
+    }
+
+    /// Unknown names mean the default.
+    pub fn from_key(key: &str) -> SortOrder {
+        Self::ALL
+            .into_iter()
+            .find(|order| order.key() == key)
+            .unwrap_or_default()
+    }
+
+    /// Within equal dates or GPS states the file name decides. Photos without a
+    /// date come last.
+    pub fn compare(self, a: &Photo, b: &Photo) -> Ordering {
+        let first = match self {
+            SortOrder::Name => Ordering::Equal,
+            // `false < true`: photos with a date first. The EXIF text
+            // "2026-07-08 08:10:00" sorts correctly as text.
+            SortOrder::Date => (a.taken.is_none(), &a.taken).cmp(&(b.taken.is_none(), &b.taken)),
+            SortOrder::WithoutGpsFirst => a.gps.is_some().cmp(&b.gps.is_some()),
+            SortOrder::WithGpsFirst => b.gps.is_some().cmp(&a.gps.is_some()),
+        };
+        first.then_with(|| {
+            a.file_name()
+                .to_lowercase()
+                .cmp(&b.file_name().to_lowercase())
+        })
     }
 }
 
@@ -235,5 +291,32 @@ mod tests {
     #[test]
     fn missing_folder_has_no_subfolders() {
         assert!(!has_subfolders(Path::new("/does/not/exist")));
+    }
+
+    #[test]
+    fn sort_orders() {
+        let photo = |name: &str, taken: Option<&str>, gps: bool| Photo {
+            path: PathBuf::from(name),
+            taken: taken.map(String::from),
+            gps: gps.then_some((1.0, 2.0)),
+            size: None,
+        };
+        let photos = [
+            photo("B.jpg", Some("2026-01-02 10:00:00"), false),
+            photo("a.jpg", None, true),
+            photo("c.jpg", Some("2025-12-31 09:00:00"), true),
+        ];
+        let sorted = |order: SortOrder| {
+            let mut list: Vec<&Photo> = photos.iter().collect();
+            list.sort_by(|a, b| order.compare(a, b));
+            list.iter().map(|p| p.file_name()).collect::<Vec<_>>()
+        };
+        assert_eq!(sorted(SortOrder::Name), ["a.jpg", "B.jpg", "c.jpg"]);
+        assert_eq!(sorted(SortOrder::Date), ["c.jpg", "B.jpg", "a.jpg"]);
+        assert_eq!(sorted(SortOrder::WithoutGpsFirst), ["B.jpg", "a.jpg", "c.jpg"]);
+        assert_eq!(sorted(SortOrder::WithGpsFirst), ["a.jpg", "c.jpg", "B.jpg"]);
+        for order in SortOrder::ALL {
+            assert_eq!(SortOrder::from_key(order.key()), order);
+        }
     }
 }

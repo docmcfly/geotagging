@@ -10,7 +10,9 @@ use glib::clone;
 use gtk::{gdk, gio, glib, pango};
 
 use crate::i18n::{ntr_f, tr, tr_f};
-use crate::photo::{self, Photo};
+use crate::folder_tree::{self, file_of, row_at};
+use crate::photo::{self, Photo, SortOrder};
+use crate::settings::{Folders, Settings};
 use crate::photo_object::PhotoObject;
 use crate::photo_viewer;
 use crate::thumbnails;
@@ -32,13 +34,27 @@ pub struct PhotoPanel {
     activated: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>>,
     /// Asked to remove the position of photos (after a confirmation).
     remove: Rc<RefCell<Option<Rc<dyn Fn(Vec<PhotoObject>)>>>>,
+    /// Shows another root and folder, see `open`.
+    open: Rc<dyn Fn(PathBuf, PathBuf)>,
+    sorter: gtk::CustomSorter,
 }
 
 impl PhotoPanel {
-    /// Called when a photo in the grid is activated: double click or `Enter`. A
-    /// single click only selects.
+    /// Called when a photo with a position is activated: double click or `Enter`.
+    /// A single click only selects. Without a position the panel opens the large
+    /// view itself, there is nothing to show on the map.
     pub fn connect_photo_activated(&self, callback: impl Fn(&PhotoObject) + 'static) {
         *self.activated.borrow_mut() = Some(Rc::new(callback));
+    }
+
+    /// Makes `root` the root of the folder tree and shows the photos of `folder`.
+    pub fn opener(&self) -> Rc<dyn Fn(PathBuf, PathBuf)> {
+        Rc::clone(&self.open)
+    }
+
+    /// The sorter has to be told when photos got or lost a position.
+    pub fn sorter(&self) -> gtk::CustomSorter {
+        self.sorter.clone()
     }
 
     /// Called when "Remove coordinates…" is chosen in the context menu.
@@ -121,8 +137,14 @@ impl MenuContext {
             .collect();
 
         let menu = gio::Menu::new();
-        menu.append(Some(&tr("Show on map (double click)")), Some("ctx.show"));
-        menu.append(Some(&tr("View large")), Some("ctx.view"));
+        // The entry of the double click comes first. What a double click does depends
+        // on whether the photo has a position.
+        if clicked.photo().gps.is_some() {
+            menu.append(Some(&tr("Show on map (double click)")), Some("ctx.show"));
+            menu.append(Some(&tr("View large")), Some("ctx.view"));
+        } else {
+            menu.append(Some(&tr("View large (double click)")), Some("ctx.view"));
+        }
         menu.append(Some(&tr("Open externally…")), Some("ctx.external"));
         // A section of its own separates the destructive entry.
         let danger = gio::Menu::new();
@@ -143,7 +165,6 @@ impl MenuContext {
             }
         });
         let show = gio::SimpleAction::new("show", None);
-        show.set_enabled(clicked.photo().gps.is_some());
         let activated = self.activated.borrow().clone();
         show.connect_activate(move |_, _| {
             if let Some(activated) = &activated {
@@ -263,12 +284,66 @@ pub fn remove_label(count: usize) -> String {
     format!("⚠ {text}")
 }
 
+/// The button in the footer that chooses the sort order.
+fn sort_button(
+    index: usize,
+    settings: &Rc<Settings>,
+    order: &Rc<Cell<SortOrder>>,
+    sorter: &gtk::CustomSorter,
+) -> gtk::MenuButton {
+    let menu = gio::Menu::new();
+    for choice in SortOrder::ALL {
+        let label = match choice {
+            SortOrder::Name => tr("Name"),
+            SortOrder::Date => tr("Date taken"),
+            SortOrder::WithoutGpsFirst => tr("Without coordinates first"),
+            SortOrder::WithGpsFirst => tr("With coordinates first"),
+        };
+        menu.append(Some(&label), Some(&format!("sort.order::{}", choice.key())));
+    }
+
+    // An action with a state: GTK draws the entries as radio buttons.
+    let action = gio::SimpleAction::new_stateful(
+        "order",
+        Some(glib::VariantTy::STRING),
+        &order.get().key().to_variant(),
+    );
+    action.connect_activate(clone!(
+        #[strong]
+        settings,
+        #[strong]
+        order,
+        #[weak]
+        sorter,
+        move |action, value| {
+            let Some(key) = value.and_then(|v| v.str()) else {
+                return;
+            };
+            action.set_state(&key.to_variant());
+            order.set(SortOrder::from_key(key));
+            sorter.changed(gtk::SorterChange::Different);
+            settings.set_sort_order(index, order.get());
+        }
+    ));
+    let actions = gio::SimpleActionGroup::new();
+    actions.add_action(&action);
+
+    let button = gtk::MenuButton::builder()
+        .icon_name("view-sort-ascending-symbolic")
+        .tooltip_text(tr("Sort photos"))
+        .menu_model(&menu)
+        .direction(gtk::ArrowType::Up)
+        .build();
+    button.insert_action_group("sort", Some(&actions));
+    button
+}
+
 /// There is no panel class of its own: a function that plugs widgets together is
 /// enough for now.
 ///
 /// `index` is the number of the panel (0 = left, 1 = right). It determines the
 /// color from the settings.
-pub fn photo_panel(index: usize) -> PhotoPanel {
+pub fn photo_panel(index: usize, settings: &Rc<Settings>) -> PhotoPanel {
     // The data model: a list of PhotoObjects. The GridView looks at it.
     let store = gio::ListStore::new::<PhotoObject>();
 
@@ -281,7 +356,12 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     // know AND may change":
     //   Rc      = reference counter, several owners (single thread only!)
     //   RefCell = mutation through `&` allowed, checked at run time
-    let root_path = Rc::new(RefCell::new(default_root()));
+    // The remembered root, if it is still there (a drive may be missing).
+    let remembered = settings.folders(index);
+    let root = remembered.root.clone().filter(|root| root.is_dir());
+    let root_path = Rc::new(RefCell::new(root.clone().unwrap_or_else(default_root)));
+    // The folder whose photos are shown.
+    let current_folder: Rc<RefCell<Option<PathBuf>>> = Rc::default();
 
     // --- Header bar ---
     // Left: an icon button chooses the root. Right: name of the current folder, a
@@ -310,7 +390,7 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     root_row.add_css_class("flat");
 
     let tree_view = gtk::ListView::builder()
-        .factory(&folder_row_factory())
+        .factory(&folder_tree::row_factory(&current_folder))
         .single_click_activate(true)
         .build();
     tree_view.add_css_class("navigation-sidebar");
@@ -336,7 +416,24 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         .build();
     folder_button.add_css_class("flat");
 
-    set_root(&tree_view, &root_row_label, &root_path.borrow());
+    folder_tree::set_root(&tree_view, &root_row_label, &root_path.borrow());
+    // Opening the dropdown shows where one is.
+    popover.connect_show(clone!(
+        #[weak]
+        tree_view,
+        #[strong]
+        current_folder,
+        #[strong]
+        root_path,
+        move |_| {
+            // A new factory redraws the rows: another one may be bold now.
+            tree_view.set_factory(Some(&folder_tree::row_factory(&current_folder)));
+            let current = current_folder.borrow().clone();
+            if let Some(current) = current.filter(|c| *c != *root_path.borrow()) {
+                folder_tree::reveal(&tree_view, current);
+            }
+        }
+    ));
 
     let top: gtk::Box = gtk::Box::builder().spacing(6).build();
     top.add_css_class("toolbar");
@@ -346,8 +443,21 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     top.append(&folder_button);
 
     // --- Middle: grid ---
-    // MultiSelection: allows selecting several items (Ctrl/Shift).
-    let selection = gtk::MultiSelection::new(Some(store.clone()));
+    // Between the data and the selection sits the sorting:
+    //   ListStore -> SortListModel -> MultiSelection (Ctrl/Shift)
+    let order = Rc::new(Cell::new(settings.sort_order(index)));
+    let sorter = gtk::CustomSorter::new(clone!(
+        #[strong]
+        order,
+        move |a, b| {
+            match (a.downcast_ref::<PhotoObject>(), b.downcast_ref::<PhotoObject>()) {
+                (Some(a), Some(b)) => order.get().compare(&a.photo(), &b.photo()).into(),
+                _ => gtk::Ordering::Equal,
+            }
+        }
+    ));
+    let sorted = gtk::SortListModel::new(Some(store.clone()), Some(sorter.clone()));
+    let selection = gtk::MultiSelection::new(Some(sorted));
     let activated: Rc<RefCell<Option<Rc<dyn Fn(&PhotoObject)>>>> = Rc::default();
     let remove: Rc<RefCell<Option<Rc<dyn Fn(Vec<PhotoObject>)>>>> = Rc::default();
     // Contains the grid; the context menu is attached to it.
@@ -376,10 +486,19 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
                 .model()
                 .and_then(|model| model.item(position))
                 .and_downcast::<PhotoObject>();
+            let Some(photo) = photo else {
+                return;
+            };
+            if photo.photo().gps.is_none() {
+                if let Some(model) = grid.model() {
+                    photo_viewer::show(&photo, &model);
+                }
+                return;
+            }
             // Copy the function first and call it afterwards, so that the RefCell is not
             // locked while foreign code runs.
             let callback = activated.borrow().clone();
-            if let (Some(photo), Some(callback)) = (photo, callback) {
+            if let Some(callback) = callback {
                 callback(&photo);
             }
         }
@@ -401,6 +520,7 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
     bottom.append(&gtk::Image::from_icon_name("zoom-in-symbolic"));
     bottom.append(&zoom_scale);
     bottom.append(&count_label);
+    bottom.append(&sort_button(index, settings, &order, &sorter));
 
     // --- Wiring ---
     // `clone!` is a macro that copies the variables for the closure.
@@ -428,8 +548,22 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         count_label,
         #[weak]
         popover,
+        #[strong]
+        current_folder,
+        #[strong]
+        root_path,
+        #[strong]
+        settings,
         move |path: &Path| {
             popover.popdown();
+            *current_folder.borrow_mut() = Some(path.to_path_buf());
+            settings.set_folders(
+                index,
+                Folders {
+                    root: Some(root_path.borrow().clone()),
+                    current: Some(path.to_path_buf()),
+                },
+            );
             load_folder(
                 path,
                 &store,
@@ -462,6 +596,8 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
                 open_folder(&path);
             } else {
                 row.set_expanded(true);
+                // Move it to the top, so that the subfolders are visible.
+                folder_tree::reveal(view, path);
             }
         }
     ));
@@ -499,6 +635,28 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         )
     ));
 
+    // Used by the preferences and to restore the last session.
+    let open: Rc<dyn Fn(PathBuf, PathBuf)> = Rc::new(clone!(
+        #[strong]
+        open_folder,
+        #[strong]
+        root_path,
+        #[weak]
+        tree_view,
+        #[weak]
+        root_row_label,
+        move |root: PathBuf, folder: PathBuf| {
+            if *root_path.borrow() != root {
+                folder_tree::set_root(&tree_view, &root_row_label, &root);
+                *root_path.borrow_mut() = root;
+            }
+            open_folder(&folder);
+        }
+    ));
+    if let (Some(root), Some(folder)) = (root, remembered.current.filter(|f| f.is_dir())) {
+        open(root, folder);
+    }
+
     let view = adw::ToolbarView::new();
     view.add_top_bar(&top);
     view.add_bottom_bar(&bottom);
@@ -513,6 +671,8 @@ pub fn photo_panel(index: usize) -> PhotoPanel {
         selection,
         activated,
         remove,
+        open,
+        sorter,
         count_label,
     }
 }
@@ -555,126 +715,11 @@ fn choose_root(
         let Ok(folder) = result else { return };
         let Some(path) = folder.path() else { return };
 
-        set_root(&tree_view, &root_row_label, &path);
+        folder_tree::set_root(&tree_view, &root_row_label, &path);
+        // `*`: replace the contents of the RefCell. Before opening, which saves it.
+        *root_path.borrow_mut() = path.clone();
         open_folder(&path);
-        *root_path.borrow_mut() = path; // `*`: replace the contents of the RefCell
     });
-}
-
-/// Builds the subfolder tree for a new root and attaches it to the ListView.
-fn set_root(tree_view: &gtk::ListView, root_row_label: &gtk::Label, root: &Path) {
-    let root_file = gio::File::for_path(root);
-
-    // TreeListModel turns a flat list into an expandable tree. The closure receives
-    // an entry and returns its children, but only when it is expanded (lazy). That
-    // is why it stays fast even with thousands of folders.
-    let tree = gtk::TreeListModel::new(
-        directory_model(&root_file),
-        false, // passthrough: no, we want to see the TreeListRows
-        false, // autoexpand: no
-        |item| {
-            let info = item.downcast_ref::<gio::FileInfo>()?;
-            let file = info
-                .attribute_object("standard::file")
-                .and_downcast::<gio::File>()?;
-            Some(directory_model(&file))
-        },
-    );
-
-    // NoSelection: nothing stays highlighted, a click only triggers "activate".
-    tree_view.set_model(Some(&gtk::NoSelection::new(Some(tree))));
-
-    let name = root
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| root.display().to_string());
-    root_row_label.set_text(&name);
-}
-
-/// The subfolders of a folder as a list model: sorted, without hidden folders and
-/// without files. It is a pipeline of three models, each looking at the previous
-/// one:
-///   DirectoryList (loads asynchronously) -> filter -> sorting
-fn directory_model(dir: &gio::File) -> gio::ListModel {
-    let list = gtk::DirectoryList::new(
-        Some("standard::name,standard::display-name,standard::type,standard::is-hidden"),
-        Some(dir),
-    );
-
-    let only_visible_dirs = gtk::CustomFilter::new(|item| {
-        item.downcast_ref::<gio::FileInfo>()
-            .is_some_and(|info| info.file_type() == gio::FileType::Directory && !info.is_hidden())
-    });
-    let filtered = gtk::FilterListModel::new(Some(list), Some(only_visible_dirs));
-
-    let by_name = gtk::CustomSorter::new(|a, b| {
-        let name = |obj: &glib::Object| {
-            obj.downcast_ref::<gio::FileInfo>()
-                .map(|info| info.display_name().to_lowercase())
-                .unwrap_or_default()
-        };
-        name(a).cmp(&name(b)).into() // std::cmp::Ordering -> gtk::Ordering
-    });
-
-    gtk::SortListModel::new(Some(filtered), Some(by_name)).upcast()
-}
-
-/// Turns a click (position in the list) into the clicked row of the tree.
-fn row_at(view: &gtk::ListView, position: u32) -> Option<gtk::TreeListRow> {
-    // Every step can fail; `?` then returns `None`.
-    view.model()?
-        .item(position)
-        .and_downcast::<gtk::TreeListRow>()
-}
-
-/// The folder behind a row of the tree.
-fn file_of(row: &gtk::TreeListRow) -> Option<gio::File> {
-    let info = row.item().and_downcast::<gio::FileInfo>()?;
-    info.attribute_object("standard::file")
-        .and_downcast::<gio::File>()
-}
-
-/// What a row in the tree looks like: expander arrow plus folder name.
-fn folder_row_factory() -> gtk::SignalListItemFactory {
-    let factory = gtk::SignalListItemFactory::new();
-
-    factory.connect_setup(|_, item| {
-        let item = item
-            .downcast_ref::<gtk::ListItem>()
-            .expect("entry is a ListItem");
-        let label = gtk::Label::builder()
-            .xalign(0.0)
-            .ellipsize(pango::EllipsizeMode::End)
-            .build();
-        let expander = gtk::TreeExpander::new();
-        expander.set_child(Some(&label));
-        item.set_child(Some(&expander));
-    });
-
-    factory.connect_bind(|_, item| {
-        let item = item
-            .downcast_ref::<gtk::ListItem>()
-            .expect("entry is a ListItem");
-        let Some(row) = item.item().and_downcast::<gtk::TreeListRow>() else {
-            return;
-        };
-        let Some(expander) = item.child().and_downcast::<gtk::TreeExpander>() else {
-            return;
-        };
-        // The expander takes care of indentation and arrow itself.
-        expander.set_list_row(Some(&row));
-
-        let name = row
-            .item()
-            .and_downcast::<gio::FileInfo>()
-            .map(|info| info.display_name().to_string())
-            .unwrap_or_default();
-        if let Some(label) = expander.child().and_downcast::<gtk::Label>() {
-            label.set_text(&name);
-        }
-    });
-
-    factory
 }
 
 /// This many files are read per chunk in the background. After every chunk the
