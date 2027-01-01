@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use gtk::{gdk, glib};
 
+use crate::favorites::{self, Favorite};
 use crate::photo::SortOrder;
 
 /// Two panels: left (0) and right (1).
@@ -29,6 +30,7 @@ pub struct Settings {
     folders: RefCell<[Folders; PANEL_COUNT]>,
     sort: RefCell<[SortOrder; PANEL_COUNT]>,
     colors: RefCell<[gdk::RGBA; PANEL_COUNT]>,
+    favorites: RefCell<Vec<Favorite>>,
     path: PathBuf,
     /// Only present with a display (there is none in tests).
     provider: Option<gtk::CssProvider>,
@@ -96,6 +98,19 @@ impl Settings {
                 .unwrap_or_default()
         });
 
+        // One group per favorite, numbered from 0. An incomplete one ends the list.
+        let favorites = (0..)
+            .map_while(|i| {
+                let group = format!("favorite-{i}");
+                Some(Favorite {
+                    emoji: file.string(&group, "emoji").ok()?.to_string(),
+                    name: file.string(&group, "name").ok()?.to_string(),
+                    lat: file.double(&group, "lat").ok()?,
+                    lon: file.double(&group, "lon").ok()?,
+                })
+            })
+            .collect();
+
         // Without a display (tests) there is nothing to style.
         let provider = gdk::Display::default().map(|display| {
             let provider = gtk::CssProvider::new();
@@ -114,6 +129,7 @@ impl Settings {
             folders: RefCell::new(folders),
             sort: RefCell::new(sort),
             colors: RefCell::new(colors),
+            favorites: RefCell::new(favorites),
             path,
             provider,
         });
@@ -150,6 +166,35 @@ impl Settings {
         self.save();
     }
 
+    pub fn favorites(&self) -> Vec<Favorite> {
+        self.favorites.borrow().clone()
+    }
+
+    /// Refused (`false`) if there already is a favorite at this place.
+    pub fn add_favorite(&self, favorite: Favorite) -> bool {
+        if favorites::near(&self.favorites.borrow(), (favorite.lat, favorite.lon)).is_some() {
+            return false;
+        }
+        self.favorites.borrow_mut().push(favorite);
+        self.save();
+        true
+    }
+
+    pub fn rename_favorite(&self, index: usize, emoji: String, name: String) {
+        if let Some(favorite) = self.favorites.borrow_mut().get_mut(index) {
+            favorite.emoji = emoji;
+            favorite.name = name;
+        }
+        self.save();
+    }
+
+    pub fn remove_favorite(&self, index: usize) {
+        if index < self.favorites.borrow().len() {
+            self.favorites.borrow_mut().remove(index);
+        }
+        self.save();
+    }
+
     fn apply_css(&self) {
         // Reload: GTK redraws all widgets that carry the affected classes.
         if let Some(provider) = &self.provider {
@@ -172,6 +217,13 @@ impl Settings {
         }
         for (i, order) in self.sort.borrow().iter().enumerate() {
             file.set_string("sort", KEYS[i], order.key());
+        }
+        for (i, favorite) in self.favorites.borrow().iter().enumerate() {
+            let group = format!("favorite-{i}");
+            file.set_string(&group, "emoji", &favorite.emoji);
+            file.set_string(&group, "name", &favorite.name);
+            file.set_double(&group, "lat", favorite.lat);
+            file.set_double(&group, "lon", favorite.lon);
         }
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -221,6 +273,32 @@ mod tests {
         assert_eq!(again.folders(0), Folders::default());
         assert_eq!(again.sort_order(0), SortOrder::Date);
         assert_eq!(again.sort_order(1), SortOrder::Name);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn favorites_are_saved_and_loaded() {
+        let dir = std::env::temp_dir().join(format!("geotagging-favorites-{}", std::process::id()));
+        let path = dir.join("settings.ini");
+        let place = |lat, name: &str| Favorite {
+            emoji: "🏠".into(),
+            name: name.into(),
+            lat,
+            lon: 9.7386,
+        };
+
+        let settings = Settings::load_from(path.clone());
+        assert!(settings.add_favorite(place(52.3745, "Kröpcke; #1")));
+        assert!(!settings.add_favorite(place(52.37455, "too close")));
+        assert!(settings.add_favorite(place(52.38, "")));
+        settings.rename_favorite(1, "🚉".into(), "Station".into());
+
+        let again = Settings::load_from(path.clone());
+        assert_eq!(again.favorites(), settings.favorites());
+        assert_eq!(again.favorites()[1].title(), "🚉 Station");
+
+        again.remove_favorite(0);
+        assert_eq!(Settings::load_from(path).favorites().len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

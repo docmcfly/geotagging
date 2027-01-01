@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 12:47+0100\n"
+"POT-Creation-Date: 2027-01-01 19:58+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -39,6 +39,7 @@ msgid "Apply"
 msgstr ""
 
 #: src/apply_dialog.rs:56 src/apply_dialog.rs:94 src/coordinates.rs:164
+#: src/favorites.rs:85 src/favorites.rs:107
 msgid "Cancel"
 msgstr ""
 
@@ -60,7 +61,7 @@ msgstr ""
 msgid "Date unknown"
 msgstr ""
 
-#: src/coordinates.rs:157 src/help.rs:56
+#: src/coordinates.rs:157 src/help.rs:60
 msgid "Enter coordinates"
 msgstr ""
 
@@ -80,11 +81,43 @@ msgstr ""
 msgid "Not understood yet"
 msgstr ""
 
-#: src/group_dialog.rs:65 src/map_view.rs:387
+#: src/favorites.rs:54
+msgid "Choose a symbol"
+msgstr ""
+
+#: src/favorites.rs:69
+msgid "Name (optional)"
+msgstr ""
+
+#: src/favorites.rs:79
+msgid "Edit favorite"
+msgstr ""
+
+#: src/favorites.rs:81
+msgid "New favorite"
+msgstr ""
+
+#: src/favorites.rs:85
+msgid "Save"
+msgstr ""
+
+#: src/favorites.rs:103
+msgid "The favorite “{name}” is removed. Photos are not changed."
+msgstr ""
+
+#: src/favorites.rs:106
+msgid "Delete favorite?"
+msgstr ""
+
+#: src/favorites.rs:107
+msgid "Delete"
+msgstr ""
+
+#: src/group_dialog.rs:65 src/map_view.rs:437
 msgid "left panel"
 msgstr ""
 
-#: src/group_dialog.rs:65 src/map_view.rs:388
+#: src/group_dialog.rs:65 src/map_view.rs:438
 msgid "right panel"
 msgstr ""
 
@@ -104,7 +137,7 @@ msgstr ""
 msgid "Select"
 msgstr ""
 
-#: src/help.rs:23 src/help.rs:24 src/help.rs:36
+#: src/help.rs:23 src/help.rs:24 src/help.rs:40
 msgid "Double click or Enter"
 msgstr ""
 
@@ -112,15 +145,15 @@ msgstr ""
 msgid "View large (without coordinates)"
 msgstr ""
 
-#: src/help.rs:25 src/help.rs:39
+#: src/help.rs:25 src/help.rs:43
 msgid "Context menu"
 msgstr ""
 
-#: src/help.rs:25 src/help.rs:39
+#: src/help.rs:25 src/help.rs:43
 msgid "Right click, Menu key or Shift+F10"
 msgstr ""
 
-#: src/help.rs:29 src/map_view.rs:602
+#: src/help.rs:29 src/map_view.rs:673
 msgid "Map"
 msgstr ""
 
@@ -140,159 +173,183 @@ msgstr ""
 msgid "Drag photos onto it"
 msgstr ""
 
-#: src/help.rs:36
+#: src/help.rs:37
+msgid "Create, edit or delete a favorite"
+msgstr ""
+
+#: src/help.rs:38
+msgid "Context menu of a place or marker"
+msgstr ""
+
+#: src/help.rs:40
 msgid "Fan out a group"
 msgstr ""
 
-#: src/help.rs:37
+#: src/help.rs:41
 msgid "Close the fan"
 msgstr ""
 
-#: src/help.rs:37
+#: src/help.rs:41
 msgid "Escape or click on the map"
 msgstr ""
 
-#: src/help.rs:38
+#: src/help.rs:42
 msgid "Reach the markers"
 msgstr ""
 
-#: src/help.rs:38
+#: src/help.rs:42
 msgid "Tab and Shift+Tab"
 msgstr ""
 
-#: src/help.rs:40
+#: src/help.rs:44
 msgid "Arrow keys, + and -"
 msgstr ""
 
-#: src/help.rs:40
+#: src/help.rs:44
 msgid "Move and zoom (map focused)"
 msgstr ""
 
-#: src/help.rs:44
+#: src/help.rs:48
 msgid "Large view"
 msgstr ""
 
-#: src/help.rs:46
+#: src/help.rs:50
 msgid "Mouse wheel, + and -"
 msgstr ""
 
-#: src/help.rs:46
+#: src/help.rs:50
 msgid "Zoom"
 msgstr ""
 
-#: src/help.rs:47
+#: src/help.rs:51
 msgid "0 / 1, or double click"
 msgstr ""
 
-#: src/help.rs:47
+#: src/help.rs:51
 msgid "Fit to window / original size"
 msgstr ""
 
-#: src/help.rs:48
+#: src/help.rs:52
 msgid "Drag, arrow keys"
 msgstr ""
 
-#: src/help.rs:48
+#: src/help.rs:52
 msgid "Move"
 msgstr ""
 
-#: src/help.rs:49
+#: src/help.rs:53
 msgid "Page Up / Page Down, arrow keys"
 msgstr ""
 
-#: src/help.rs:49
+#: src/help.rs:53
 msgid "Previous / next photo"
 msgstr ""
 
-#: src/help.rs:50
+#: src/help.rs:54
 msgid "Close"
 msgstr ""
 
-#: src/help.rs:50
+#: src/help.rs:54
 msgid "Escape"
 msgstr ""
 
-#: src/help.rs:54
+#: src/help.rs:58
 msgid "General"
 msgstr ""
 
-#: src/help.rs:56
+#: src/help.rs:60
 msgid "Ctrl+G"
 msgstr ""
 
-#: src/help.rs:57
+#: src/help.rs:61
 msgid "Ctrl+,"
 msgstr ""
 
-#: src/help.rs:57 src/main.rs:280 src/preferences.rs:20
+#: src/help.rs:61 src/main.rs:291 src/preferences.rs:20
 msgid "Preferences"
 msgstr ""
 
-#: src/help.rs:58
+#: src/help.rs:62
 msgid "F1"
 msgstr ""
 
-#: src/help.rs:58 src/help.rs:99 src/main.rs:281
+#: src/help.rs:62 src/help.rs:103 src/main.rs:292
 msgid "Help"
 msgstr ""
 
-#: src/help.rs:69
+#: src/help.rs:73
 msgid "Photos with coordinates appear on the map. To give photos a position, select them in a panel, right click the place on the map and choose “Apply coordinates…”. The files are changed directly and there is no undo."
 msgstr ""
 
-#: src/main.rs:143
+#: src/main.rs:144
 msgid "No photos selected"
 msgstr ""
 
-#: src/main.rs:146
+#: src/main.rs:147
 msgid "{n} photo selected"
 msgid_plural "{n} photos selected"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:277
+#: src/main.rs:288
 msgid "Enter coordinates…"
 msgstr ""
 
-#: src/main.rs:399
+#: src/main.rs:463
 msgid "Not all photos could be written"
 msgstr ""
 
-#: src/main.rs:402 src/photo_viewer.rs:96
+#: src/main.rs:466 src/photo_viewer.rs:96
 msgid "OK"
 msgstr ""
 
-#: src/map_view.rs:333
+#: src/map_view.rs:344
 msgid "{n} photos"
 msgstr ""
 
-#: src/map_view.rs:389
+#: src/map_view.rs:431
+msgid "Favorite {name}"
+msgstr ""
+
+#: src/map_view.rs:439
 msgid "both panels"
 msgstr ""
 
-#: src/map_view.rs:763
+#: src/map_view.rs:849
 msgid "Apply coordinates…"
 msgstr ""
 
-#: src/map_view.rs:766
+#: src/map_view.rs:852
 msgid "Apply coordinates… ({n} photo)"
 msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/map_view.rs:782 src/photo_panel.rs:209
+#: src/map_view.rs:868 src/photo_panel.rs:209
 msgid "View large"
 msgstr ""
 
-#: src/map_view.rs:787
+#: src/map_view.rs:873
 msgid "Show group photos…"
 msgstr ""
 
-#: src/map_view.rs:1295
+#: src/map_view.rs:884
+msgid "Edit favorite…"
+msgstr ""
+
+#: src/map_view.rs:889
+msgid "Delete favorite…"
+msgstr ""
+
+#: src/map_view.rs:895
+msgid "Create favorite…"
+msgstr ""
+
+#: src/map_view.rs:1465
 msgid "Zoom in (double click)"
 msgstr ""
 
-#: src/map_view.rs:1297
+#: src/map_view.rs:1467
 msgid "Fan out (double click)"
 msgstr ""
 

@@ -8,6 +8,7 @@ Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
 
 Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
 
+* 0.10.0 :: ADD: Favorite places with an emoji and optional name, created from the context menu of the map; photos can be dragged onto them or get their position from the menu.
 * 0.9.0 :: ADD: Photos can be dragged from a panel onto a marker to give them its position.
 * 0.8.0 :: ADD: "Enter coordinates…" to apply or look up a typed or pasted position.
 * 0.8.0 :: ADD: Help dialog with all mouse gestures and keys.
@@ -124,6 +125,10 @@ Afterwards the selection is cleared, so the next coordinate does not hit the sam
 ### Drag and drop
 
 Drag a photo from a panel onto a marker to give it the marker's position; the usual confirmation follows. If the dragged photo is selected, all selected photos come along. Merged markers have no precise position and accept nothing: fan them out first and drop on one of the thumbnails.
+
+### Favorites
+
+"Create favorite…" in the context menu of a place or marker saves the position with an emoji and an optional name. A favorite is a large emoji on the map, or a small one on the corner of the photos there. Photos within 10 m gather around it, and two favorites cannot be closer than that. Give photos its position by dragging them onto it or with "Apply coordinates…"; "Edit favorite…" and "Delete favorite…" are in the same menu. Favorites are stored in the settings file and change no photos.
 
 ### Entering coordinates
 

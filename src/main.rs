@@ -6,6 +6,7 @@
 
 mod apply_dialog;
 mod coordinates;
+mod favorites;
 mod folder_tree;
 mod gps_writer;
 mod group_dialog;
@@ -252,6 +253,16 @@ fn build_ui(app: &adw::Application) {
     }
     map.connect_remove_coordinates(move |targets| request_removal(targets));
 
+    // Favorites: the dialogs change the settings, then the map is told.
+    map.connect_favorite_requests(clone!(
+        #[weak]
+        map,
+        #[strong]
+        settings,
+        move |request| handle_favorite(&map, &settings, request)
+    ));
+    map.set_favorites(settings.favorites());
+
     // There is no BorderLayout. Instead we nest two split views: inner (map + right
     // panel), outer (+ left panel).
     let east_split = adw::OverlaySplitView::builder()
@@ -356,6 +367,59 @@ fn build_ui(app: &adw::Application) {
             }
         }
     ));
+}
+
+/// Create, change or delete a favorite, as chosen in the context menu of the map.
+fn handle_favorite(
+    map: &map_view::PhotoMap,
+    settings: &Rc<settings::Settings>,
+    request: map_view::FavoriteRequest,
+) {
+    use map_view::FavoriteRequest;
+
+    let parent = map.widget();
+    // Each dialog gets its own copies of these two for its "done" closure.
+    let update = {
+        let map = glib::clone::Downgrade::downgrade(map);
+        let settings = Rc::clone(settings);
+        move || {
+            if let Some(map) = glib::clone::Upgrade::upgrade(&map) {
+                map.set_favorites(settings.favorites());
+            }
+        }
+    };
+    let settings = Rc::clone(settings);
+    match request {
+        FavoriteRequest::Create(lat, lon) => {
+            favorites::edit(parent, None, move |emoji, name| {
+                settings.add_favorite(favorites::Favorite {
+                    emoji,
+                    name,
+                    lat,
+                    lon,
+                });
+                update();
+            });
+        }
+        FavoriteRequest::Edit(index) => {
+            let Some(current) = settings.favorites().get(index).cloned() else {
+                return;
+            };
+            favorites::edit(parent, Some(&current), move |emoji, name| {
+                settings.rename_favorite(index, emoji, name);
+                update();
+            });
+        }
+        FavoriteRequest::Delete(index) => {
+            let Some(current) = settings.favorites().get(index).cloned() else {
+                return;
+            };
+            favorites::confirm_delete(parent, &current, move || {
+                settings.remove_favorite(index);
+                update();
+            });
+        }
+    }
 }
 
 /// Writes the coordinate into all photos. On success the `PhotoObject` remembers

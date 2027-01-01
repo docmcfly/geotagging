@@ -14,11 +14,12 @@ use crate::i18n::{ntr_f, tr, tr_f};
 use crate::photo_object::PhotoObject;
 use crate::photo_panel::remove_label;
 use crate::photo_viewer;
+use crate::favorites::{self, Favorite};
 use crate::{coordinates, group_dialog, grouping, locate, thumbnails};
 
 /// Photos within this distance count as "at the same place". This absorbs the
 /// usual GPS inaccuracy. Independent of the zoom.
-const GROUP_RADIUS_M: f64 = 10.0;
+pub const GROUP_RADIUS_M: f64 = 10.0;
 
 /// Edge length of the thumbnail in a marker (pixels).
 const MARKER_PX: i32 = 60;
@@ -100,6 +101,16 @@ const MARKER_CSS: &str = "
     box-shadow: 3px 3px 0 0 white,
                 3px 3px 0 1px rgba(0, 0, 0, 0.45),
                 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+/* Favorites: large in place of a picture, small in the corner of one. */
+.photo-marker-emoji-big {
+    font-size: 40px;
+}
+.photo-marker-emoji {
+    font-size: 16px;
+    background: white;
+    border-radius: 50%;
+    padding: 1px 3px;
 }
 .photo-marker-pin {
     background: #e01b24;
@@ -381,20 +392,66 @@ fn is_menu_key(key: gdk::Key, state: gdk::ModifierType) -> bool {
     key == gdk::Key::Menu || (key == gdk::Key::F10 && state.contains(gdk::ModifierType::SHIFT_MASK))
 }
 
+/// Tooltip of a marker: the favorites by name, below them the photos.
+fn marker_title(favorites: &[&Favorite], photos: &[&PhotoObject]) -> String {
+    let mut lines: Vec<String> = favorites.iter().map(|f| f.title()).collect();
+    if !photos.is_empty() {
+        lines.push(tooltip(photos));
+    }
+    lines.join("\n")
+}
+
+/// Puts the emoji of the first favorite on a marker: large if there is no photo,
+/// else small in the free corner. "…" stands for further favorites.
+fn add_favorite_emoji(picture: &gtk::Picture, favorites: &[&Favorite], large: bool) {
+    let (Some(first), Some(overlay)) = (
+        favorites.first(),
+        picture
+            .ancestor(gtk::Overlay::static_type())
+            .and_downcast::<gtk::Overlay>(),
+    ) else {
+        return;
+    };
+    let more = if favorites.len() > 1 { "…" } else { "" };
+    let label = gtk::Label::new(Some(&format!("{}{more}", first.emoji)));
+    if large {
+        label.add_css_class("photo-marker-emoji-big");
+    } else {
+        label.set_halign(gtk::Align::End);
+        label.set_valign(gtk::Align::Start);
+        label.add_css_class("photo-marker-emoji");
+    }
+    overlay.add_overlay(&label);
+}
+
 /// What a screen reader says for a marker. The panel is only visible as a color.
-fn spoken_name(photos: &[&PhotoObject]) -> String {
+fn spoken_name(favorites: &[&Favorite], photos: &[&PhotoObject]) -> String {
+    let favorites: Vec<String> = favorites
+        .iter()
+        .map(|f| tr_f("Favorite {name}", &[("name", &f.title())]))
+        .collect();
+    if photos.is_empty() {
+        return favorites.join(", ");
+    }
     let panel = match panels_of(photos) {
         [true, false] => tr("left panel"),
         [false, true] => tr("right panel"),
         _ => tr("both panels"),
     };
-    format!("{}, {panel}", tooltip(photos))
+    let photos = format!("{}, {panel}", tooltip(photos));
+    favorites
+        .into_iter()
+        .chain([photos])
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
-/// All photos of a 10 m cell with their mean position.
+/// All photos of a 10 m cell with their mean position. A favorite leads its cell:
+/// then the position is that of the favorite, and there may be no photos at all.
 struct CellGroup {
     lat: f64,
     lon: f64,
+    favorite: Option<Favorite>,
     photos: Vec<PhotoObject>,
 }
 
@@ -402,6 +459,9 @@ struct CellGroup {
 /// grouping the photos again.
 #[derive(Default)]
 struct State {
+    favorites: Rc<Vec<Favorite>>,
+    /// The photos with a position, and that position.
+    photos: Rc<Vec<(PhotoObject, (f64, f64))>>,
     /// `Rc`: borrowed briefly when zooming without locking the `RefCell` (the call
     /// copies the counter, not the list).
     cells: Rc<Vec<CellGroup>>,
@@ -427,6 +487,17 @@ struct Hooks {
     drop: Option<Rc<dyn Fn(Vec<PhotoObject>, f64, f64)>>,
     /// The user wants to remove the position of these photos.
     remove: Option<Rc<dyn Fn(Vec<PhotoObject>)>>,
+    /// What the user wants to do with favorites.
+    favorite: Option<Rc<dyn Fn(FavoriteRequest)>>,
+}
+
+/// From the context menu: create a favorite at a position, or change or delete
+/// the one with this index.
+#[derive(Clone, Copy, Debug)]
+pub enum FavoriteRequest {
+    Create(f64, f64),
+    Edit(usize),
+    Delete(usize),
 }
 
 /// The map in the middle. Holds the widget, the layer with the markers and the
@@ -639,7 +710,7 @@ impl PhotoMap {
 
     /// Are there photos with a position on the map?
     pub fn has_photos(&self) -> bool {
-        !self.state.borrow().cells.is_empty()
+        !self.state.borrow().photos.is_empty()
     }
 
     /// Start view while there are no photos yet: centered on `(lat, lon)`, zoomed so
@@ -724,6 +795,18 @@ impl PhotoMap {
         widget.add_controller(target);
     }
 
+    /// Called for the favorite entries of the context menu.
+    pub fn connect_favorite_requests(&self, callback: impl Fn(FavoriteRequest) + 'static) {
+        self.hooks.borrow_mut().favorite = Some(Rc::new(callback));
+    }
+
+    /// Shows these favorites, without moving the view.
+    pub fn set_favorites(&self, favorites: Vec<Favorite>) {
+        self.state.borrow_mut().favorites = Rc::new(favorites);
+        self.regroup();
+        self.rebuild_markers(true);
+    }
+
     /// Called when "Remove coordinates…" is chosen in the context menu of a marker.
     pub fn connect_remove_coordinates(&self, callback: impl Fn(Vec<PhotoObject>) + 'static) {
         self.hooks.borrow_mut().remove = Some(Rc::new(callback));
@@ -749,14 +832,17 @@ impl PhotoMap {
     ) {
         // Borrow the hooks only briefly and copy the functions (`Rc::clone`) so the
         // RefCell is not locked while foreign code runs.
-        let (counter, apply, remove) = {
+        let (counter, apply, remove, favorite_hook) = {
             let hooks = self.hooks.borrow();
             (
                 hooks.target_count.clone(),
                 hooks.apply.clone(),
                 hooks.remove.clone(),
+                hooks.favorite.clone(),
             )
         };
+        // The favorite at this place, if there is one.
+        let favorite = coords.and_then(|c| favorites::near(&self.state.borrow().favorites, c));
         let count = counter.map_or(0, |f| f());
 
         let label_apply_coordinates = if count == 0 {
@@ -786,10 +872,41 @@ impl PhotoMap {
         if group.len() > 1 {
             menu.append(Some(&tr("Show group photos…")), Some("ctx.group-view"));
         }
-        let show_pin = group.is_empty();
+        let mut favorite_entries = Vec::new();
+        if favorite_hook.is_some()
+            && let Some((lat, lon)) = coords
+        {
+            let section = gio::Menu::new();
+            match favorite {
+                Some(index) => {
+                    favorite_entries.push((
+                        "favorite-edit",
+                        tr("Edit favorite…"),
+                        FavoriteRequest::Edit(index),
+                    ));
+                    favorite_entries.push((
+                        "favorite-delete",
+                        tr("Delete favorite…"),
+                        FavoriteRequest::Delete(index),
+                    ));
+                }
+                None => favorite_entries.push((
+                    "favorite-create",
+                    tr("Create favorite…"),
+                    FavoriteRequest::Create(lat, lon),
+                )),
+            }
+            for (name, label, _) in &favorite_entries {
+                section.append(Some(label), Some(&format!("ctx.{name}")));
+            }
+            menu.append_section(None, &section);
+        }
+        let show_pin = group.is_empty() && favorite.is_none();
         // Only for markers with a precise position, not for fuzzy ones. A section of
         // its own separates the destructive entry.
-        let removable = coords.is_some() && !group.is_empty();
+        // A merged marker (`expand`) has photos from several places, even if a
+        // favorite gives it a position.
+        let removable = coords.is_some() && !group.is_empty() && expand.is_none();
         if removable {
             let danger = gio::Menu::new();
             danger.append(Some(&remove_label(group.len())), Some("ctx.remove"));
@@ -838,6 +955,16 @@ impl PhotoMap {
         actions.add_action(&view_action);
         actions.add_action(&large_action);
         actions.add_action(&remove_action);
+        for (name, _, request) in favorite_entries {
+            let action = gio::SimpleAction::new(name, None);
+            let hook = favorite_hook.clone();
+            action.connect_activate(move |_, _| {
+                if let Some(hook) = &hook {
+                    hook(request);
+                }
+            });
+            actions.add_action(&action);
+        }
         if let Some((_, expand)) = expand {
             let expand_action = gio::SimpleAction::new("expand", None);
             expand_action.connect_activate(move |_, _| expand());
@@ -1149,33 +1276,58 @@ impl PhotoMap {
             gps_photos.push(photo_object); // `photo_object` is moved
         }
 
-        // Step 1: fixed cells of 10 m. Does not depend on the zoom and is therefore only
-        // computed here, not on every zoom step.
+        {
+            let mut state = self.state.borrow_mut();
+            state.photos = Rc::new(gps_photos.into_iter().zip(points.iter().copied()).collect());
+            state.preferred = None;
+        }
+        self.regroup();
+
+        if fit {
+            self.fit_to(&points); // photos only: favorites do not widen the view
+        }
+        self.rebuild_markers(false);
+    }
+
+    /// Step 1: fixed cells of 10 m from the favorites and photos of the state. Does
+    /// not depend on the zoom and is therefore not computed on every zoom step.
+    fn regroup(&self) {
+        let (favorites, photos) = {
+            let state = self.state.borrow();
+            (Rc::clone(&state.favorites), Rc::clone(&state.photos))
+        };
+        // Favorites come first: the grouping makes the first point of a cell its
+        // leader, so photos gather around them.
+        let points: Vec<(f64, f64)> = favorites
+            .iter()
+            .map(|f| (f.lat, f.lon))
+            .chain(photos.iter().map(|&(_, position)| position))
+            .collect();
         let cells: Vec<CellGroup> = grouping::group_by_distance(&points, GROUP_RADIUS_M)
             .into_iter()
-            .map(|group| CellGroup {
-                lat: group.lat,
-                lon: group.lon,
-                // `clone()` on a GObject only copies the reference count.
-                photos: group
-                    .members
-                    .iter()
-                    .map(|&i| gps_photos[i].clone())
-                    .collect(),
+            .map(|group| {
+                let favorite = group.members.iter().find_map(|&i| favorites.get(i));
+                let (lat, lon) = favorite.map_or((group.lat, group.lon), |f| (f.lat, f.lon));
+                CellGroup {
+                    lat,
+                    lon,
+                    favorite: favorite.cloned(),
+                    // `clone()` on a GObject only copies the reference count.
+                    photos: group
+                        .members
+                        .iter()
+                        .filter_map(|&i| i.checked_sub(favorites.len()))
+                        .map(|i| photos[i].0.clone())
+                        .collect(),
+                }
             })
             .collect();
 
-        // `shown: None` forces `rebuild_markers` to really rebuild.
         self.clear_lines();
-        *self.state.borrow_mut() = State {
-            cells: Rc::new(cells),
-            ..State::default()
-        };
-
-        if fit {
-            self.fit_to(&points);
-        }
-        self.rebuild_markers(false);
+        let mut state = self.state.borrow_mut();
+        state.cells = Rc::new(cells);
+        state.fan = None;
+        state.shown = None; // forces `rebuild_markers` to really rebuild
     }
 
     /// Step 2: merges cells whose markers would overlap at the current zoom level and
@@ -1225,11 +1377,13 @@ impl PhotoMap {
             preferred.as_ref(),
         );
         let panels = panels_of(&photos);
+        let favorites: Vec<&Favorite> = members.iter().filter_map(|c| c.favorite.as_ref()).collect();
+        let title = marker_title(&favorites, &photos);
 
         // The thumbnail is the first photo that can be loaded. It arrives in the
         // background (`fill_picture`), the marker is there right away.
         let marker = shumate::Marker::new();
-        marker.set_tooltip_text(Some(&tooltip(&photos)));
+        marker.set_tooltip_text(Some(&title));
 
         // Slice pattern: if it matches "exactly one element", it is a single cell.
         if let [cell] = members.as_slice() {
@@ -1240,7 +1394,10 @@ impl PhotoMap {
             let (widget, picture) =
                 group_widget_with_picture(None, photos.len(), MarkerKind::Exact, panels);
             fill_picture(&picture, &photos);
-            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(&photos))]);
+            add_favorite_emoji(&picture, &favorites, photos.is_empty());
+            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(
+                &favorites, &photos,
+            ))]);
             self.attach_context_menu(
                 &widget,
                 Some((cell.lat, cell.lon)),
@@ -1258,7 +1415,19 @@ impl PhotoMap {
                     .sum::<f64>()
                     / total
             };
-            let center = (weighted(|c| c.lat), weighted(|c| c.lon));
+            // A single favorite leads: the marker sits on it and has its position.
+            // With two of them neither is more right than the other.
+            let leader = match favorites.as_slice() {
+                [favorite] => Some((favorite.lat, favorite.lon)),
+                _ => None,
+            };
+            let center = leader.unwrap_or_else(|| {
+                if photos.is_empty() {
+                    (members[0].lat, members[0].lon)
+                } else {
+                    (weighted(|c| c.lat), weighted(|c| c.lon))
+                }
+            });
 
             marker.set_location(center.0, center.1);
             // Same anchor as the exact marker: the top left corner of the widget.
@@ -1271,6 +1440,7 @@ impl PhotoMap {
             };
             let (widget, picture) = group_widget_with_picture(None, photos.len(), kind, panels);
             fill_picture(&picture, &photos);
+            add_favorite_emoji(&picture, &favorites, photos.is_empty());
             if kind == MarkerKind::MergedNeedsZoom {
                 // Mouse pointer as a magnifier.
                 widget.set_cursor_from_name(Some("zoom-in"));
@@ -1296,9 +1466,11 @@ impl PhotoMap {
             } else {
                 tr("Fan out (double click)")
             };
-            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(&photos))]);
+            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(
+                &favorites, &photos,
+            ))]);
             let group = photos.iter().map(|&photo| photo.clone()).collect();
-            self.attach_context_menu(&widget, None, group, Some((label, Rc::clone(&expand))));
+            self.attach_context_menu(&widget, leader, group, Some((label, Rc::clone(&expand))));
             on_double_click(&widget, expand);
             marker.set_child(Some(&widget));
         }
@@ -1388,7 +1560,8 @@ impl PhotoMap {
         for (cell, &(lat, lon)) in members.iter().zip(&centers) {
             let photos = preferred_first(cell.photos.iter().collect(), preferred.as_ref());
             let marker = shumate::Marker::new();
-            marker.set_tooltip_text(Some(&tooltip(&photos)));
+            let favorites: Vec<&Favorite> = cell.favorite.iter().collect();
+            marker.set_tooltip_text(Some(&marker_title(&favorites, &photos)));
             marker.set_location(lat, lon);
             marker.set_hotspot(half, half);
             let (widget, picture) = group_widget_with_picture(
@@ -1398,13 +1571,16 @@ impl PhotoMap {
                 panels_of(&photos),
             );
             fill_picture(&picture, &photos);
+            add_favorite_emoji(&picture, &favorites, photos.is_empty());
             // Swallow clicks so the map below does not close the fan.
             let swallow = gtk::GestureClick::new();
             swallow.connect_pressed(|gesture, _, _, _| {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
             });
             widget.add_controller(swallow);
-            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(&photos))]);
+            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(
+                &favorites, &photos,
+            ))]);
             // The real coordinate of the cell, not the slot in the fan.
             self.attach_context_menu(
                 &widget,
@@ -1579,6 +1755,7 @@ mod tests {
         crate::folder_tree::check_reveal();
         keyboard_reaches_map_markers_and_dialogs();
         panel_color_is_the_visible_color();
+        favorites_lead_their_group();
     }
 
     /// Without a mouse: the map takes the focus and moves with the arrows, `Tab`
@@ -1732,6 +1909,38 @@ mod tests {
         tip.add_css_class("photo-marker-tip");
         tip.add_css_class("panel-0");
         assert_eq!(tip.color(), settings.panel_color(0));
+    }
+
+    /// A favorite leads its cell: photos close to it gather on its position, and
+    /// without photos it is a marker of its own. It never counts as a photo.
+    fn favorites_lead_their_group() {
+        let map = PhotoMap::new();
+        map.set_favorites(vec![Favorite {
+            emoji: "🏠".into(),
+            name: "Home".into(),
+            lat: 52.0,
+            lon: 9.0,
+        }]);
+        assert!(!map.has_photos());
+        assert_eq!(map.state.borrow().cells.len(), 1);
+
+        // About 6 m from the favorite, and one far away.
+        let store = gio::ListStore::new::<PhotoObject>();
+        store.append(&photo_at(0, 52.00005, 9.0, "near.jpg"));
+        store.append(&photo_at(0, 48.0, 11.0, "far.jpg"));
+        map.show_photos(store.upcast_ref());
+        let cells = Rc::clone(&map.state.borrow().cells);
+        assert_eq!(cells.len(), 2);
+        assert_eq!((cells[0].lat, cells[0].lon), (52.0, 9.0));
+        assert!(cells[0].favorite.is_some());
+        assert_eq!(cells[0].photos.len(), 1);
+        assert!(cells[1].favorite.is_none());
+
+        // Deleting it leaves the photos where they are.
+        map.set_favorites(Vec::new());
+        let cells = Rc::clone(&map.state.borrow().cells);
+        assert_eq!(cells.len(), 2);
+        assert!(cells.iter().all(|c| c.favorite.is_none() && c.photos.len() == 1));
     }
 
     #[test]

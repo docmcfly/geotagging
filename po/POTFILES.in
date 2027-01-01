@@ -8,3 +8,4 @@ src/preferences.rs
 src/photo_viewer.rs
 src/coordinates.rs
 src/help.rs
+src/favorites.rs
