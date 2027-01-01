@@ -75,6 +75,7 @@ const MARKER_CSS: &str = "
     outline: 3px solid #3584e4;
     outline-offset: -3px;
 }
+.favorite-button:drop(active),
 .photo-marker:drop(active) {
     outline: 4px solid #33d17a;
     outline-offset: 2px;
@@ -508,6 +509,9 @@ pub enum FavoriteRequest {
 #[derive(Clone)]
 pub struct PhotoMap {
     widget: shumate::SimpleMap,
+    /// The map and below it the buttons of the favorites.
+    view: gtk::Box,
+    bar: gtk::Box,
     layer: shumate::MarkerLayer,
     state: Rc<RefCell<State>>,
     /// The lines of the fan, one layer per line (a `PathLayer` draws only a single
@@ -521,6 +525,8 @@ pub struct PhotoMap {
 /// widgets, so there is no cycle.
 pub struct PhotoMapWeak {
     widget: glib::WeakRef<shumate::SimpleMap>,
+    view: glib::WeakRef<gtk::Box>,
+    bar: glib::WeakRef<gtk::Box>,
     layer: glib::WeakRef<shumate::MarkerLayer>,
     state: Rc<RefCell<State>>,
     lines: Rc<RefCell<Vec<shumate::PathLayer>>>,
@@ -537,6 +543,8 @@ impl glib::clone::Downgrade for PhotoMap {
         // method of this name. The full call says which one is meant.
         PhotoMapWeak {
             widget: ObjectExt::downgrade(&self.widget),
+            view: ObjectExt::downgrade(&self.view),
+            bar: ObjectExt::downgrade(&self.bar),
             layer: ObjectExt::downgrade(&self.layer),
             state: Rc::clone(&self.state),
             lines: Rc::clone(&self.lines),
@@ -553,6 +561,8 @@ impl glib::clone::Upgrade for PhotoMapWeak {
     fn upgrade(&self) -> Option<PhotoMap> {
         Some(PhotoMap {
             widget: self.widget.upgrade()?,
+            view: self.view.upgrade()?,
+            bar: self.bar.upgrade()?,
             layer: self.layer.upgrade()?,
             state: Rc::clone(&self.state),
             lines: Rc::clone(&self.lines),
@@ -580,8 +590,30 @@ impl PhotoMap {
         let layer = shumate::MarkerLayer::new(&viewport);
         widget.add_overlay_layer(&layer);
 
+        // A row of buttons which scrolls sideways; hidden while there is none.
+        let bar = gtk::Box::builder()
+            .spacing(6)
+            .margin_top(6)
+            .margin_bottom(6)
+            .margin_start(6)
+            .margin_end(6)
+            .build();
+        let scroller = gtk::ScrolledWindow::builder()
+            .child(&bar)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .visible(false)
+            .build();
+        let view = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .build();
+        widget.set_vexpand(true);
+        view.append(&widget);
+        view.append(&scroller);
+
         let map = Self {
             widget,
+            view,
+            bar,
             layer,
             state: Rc::default(),
             lines: Rc::default(),
@@ -679,6 +711,100 @@ impl PhotoMap {
         &self.widget
     }
 
+    /// The map together with the favorite buttons, for the window layout.
+    pub fn view(&self) -> &gtk::Box {
+        &self.view
+    }
+
+    /// One button per favorite below the map.
+    fn fill_bar(&self) {
+        while let Some(button) = self.bar.first_child() {
+            self.bar.remove(&button);
+        }
+        let favorites = Rc::clone(&self.state.borrow().favorites);
+        for favorite in favorites.iter() {
+            self.bar.append(&self.favorite_button(favorite));
+        }
+        if let Some(scroller) = self.bar.ancestor(gtk::ScrolledWindow::static_type()) {
+            scroller.set_visible(!favorites.is_empty());
+        }
+    }
+
+    /// A click shows the place, photos can be dropped on it, and it has the context
+    /// menu of the favorite on the map.
+    fn favorite_button(&self, favorite: &Favorite) -> gtk::Button {
+        let position = (favorite.lat, favorite.lon);
+        let button = gtk::Button::builder()
+            .label(favorite.title())
+            .tooltip_text(tr("Show on map"))
+            .css_classes(["favorite-button"])
+            .build();
+        button.update_property(&[gtk::accessible::Property::Label(&tr_f(
+            "Favorite {name}",
+            &[("name", &favorite.title())],
+        ))]);
+
+        let weak = glib::clone::Downgrade::downgrade(self);
+        button.connect_clicked(move |_| {
+            if let Some(map) = glib::clone::Upgrade::upgrade(&weak) {
+                map.center_on_place(position);
+            }
+        });
+        self.attach_drop_target(&button, position);
+
+        // The menu opens at the click or, from the keyboard, above the button.
+        let weak = glib::clone::Downgrade::downgrade(self);
+        let open_menu: Rc<dyn Fn(&gtk::Widget, f32, f32)> = Rc::new(move |button, x, y| {
+            let Some(map) = glib::clone::Upgrade::upgrade(&weak) else {
+                return;
+            };
+            if let Some(point) =
+                button.compute_point(&map.widget, &gtk::graphene::Point::new(x, y))
+            {
+                map.show_context_menu(
+                    f64::from(point.x()),
+                    f64::from(point.y()),
+                    Some(position),
+                    Vec::new(),
+                    None,
+                );
+            }
+        });
+        let gesture = gtk::GestureClick::builder().button(3).build();
+        gesture.connect_pressed(|gesture, _, _, _| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+        });
+        let open = Rc::clone(&open_menu);
+        gesture.connect_released(move |gesture, _, x, y| {
+            if let Some(button) = gesture.widget() {
+                open(&button, x as f32, y as f32);
+            }
+        });
+        button.add_controller(gesture);
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(move |keys, key, _, state| {
+            if !is_menu_key(key, state) {
+                return glib::Propagation::Proceed;
+            }
+            if let Some(button) = keys.widget() {
+                open_menu(&button, button.width() as f32 / 2.0, 0.0);
+            }
+            glib::Propagation::Stop
+        });
+        button.add_controller(keys);
+        button
+    }
+
+    /// Flies to a favorite, close enough to recognize the place.
+    fn center_on_place(&self, (lat, lon): (f64, f64)) {
+        let (Some(viewport), Some(map)) = (self.widget.viewport(), self.widget.map()) else {
+            return;
+        };
+        self.close_fan();
+        let zoom = viewport.zoom_level().max(15.0);
+        map.go_to_full_with_duration(lat, lon, zoom, VIEW_CHANGE_MS);
+    }
+
     /// The widgets that may set a mouse pointer of their own over the map.
     fn cursor_widgets(&self) -> [Option<gtk::Widget>; 3] {
         [
@@ -771,7 +897,7 @@ impl PhotoMap {
     }
 
     /// A marker accepts photos dragged from a panel.
-    fn attach_drop_target(&self, widget: &gtk::Box, (lat, lon): (f64, f64)) {
+    fn attach_drop_target(&self, widget: &impl IsA<gtk::Widget>, (lat, lon): (f64, f64)) {
         let target = gtk::DropTarget::new(gio::ListStore::static_type(), gdk::DragAction::COPY);
         let map = glib::clone::Downgrade::downgrade(self);
         target.connect_drop(move |_, value, _, _| {
@@ -803,6 +929,7 @@ impl PhotoMap {
     /// Shows these favorites, without moving the view.
     pub fn set_favorites(&self, favorites: Vec<Favorite>) {
         self.state.borrow_mut().favorites = Rc::new(favorites);
+        self.fill_bar();
         self.regroup();
         self.rebuild_markers(true);
     }
@@ -1765,7 +1892,7 @@ mod tests {
         let window = adw::Window::builder()
             .default_width(800)
             .default_height(600)
-            .content(map.widget())
+            .content(map.view())
             .build();
         window.present();
         let spin = || {
@@ -1923,6 +2050,11 @@ mod tests {
         }]);
         assert!(!map.has_photos());
         assert_eq!(map.state.borrow().cells.len(), 1);
+        // One button below the map, named like the favorite.
+        let button = map.bar.first_child().and_downcast::<gtk::Button>();
+        assert_eq!(button.and_then(|b| b.label()).as_deref(), Some("🏠 Home"));
+        let scroller = map.bar.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+        assert!(scroller.get_visible());
 
         // About 6 m from the favorite, and one far away.
         let store = gio::ListStore::new::<PhotoObject>();
@@ -1938,6 +2070,7 @@ mod tests {
 
         // Deleting it leaves the photos where they are.
         map.set_favorites(Vec::new());
+        assert!(map.bar.first_child().is_none() && !scroller.get_visible());
         let cells = Rc::clone(&map.state.borrow().cells);
         assert_eq!(cells.len(), 2);
         assert!(cells.iter().all(|c| c.favorite.is_none() && c.photos.len() == 1));

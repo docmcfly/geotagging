@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 19:58+0100\n"
+"POT-Creation-Date: 2027-01-01 20:09+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -61,7 +61,7 @@ msgstr ""
 msgid "Date unknown"
 msgstr ""
 
-#: src/coordinates.rs:157 src/help.rs:60
+#: src/coordinates.rs:157 src/help.rs:64
 msgid "Enter coordinates"
 msgstr ""
 
@@ -73,7 +73,7 @@ msgstr ""
 msgid "Apply to selection"
 msgstr ""
 
-#: src/coordinates.rs:166 src/help.rs:23
+#: src/coordinates.rs:166 src/help.rs:23 src/map_view.rs:739
 msgid "Show on map"
 msgstr ""
 
@@ -113,11 +113,11 @@ msgstr ""
 msgid "Delete"
 msgstr ""
 
-#: src/group_dialog.rs:65 src/map_view.rs:437
+#: src/group_dialog.rs:65 src/map_view.rs:438
 msgid "left panel"
 msgstr ""
 
-#: src/group_dialog.rs:65 src/map_view.rs:438
+#: src/group_dialog.rs:65 src/map_view.rs:439
 msgid "right panel"
 msgstr ""
 
@@ -137,7 +137,7 @@ msgstr ""
 msgid "Select"
 msgstr ""
 
-#: src/help.rs:23 src/help.rs:24 src/help.rs:40
+#: src/help.rs:23 src/help.rs:24 src/help.rs:44
 msgid "Double click or Enter"
 msgstr ""
 
@@ -145,15 +145,15 @@ msgstr ""
 msgid "View large (without coordinates)"
 msgstr ""
 
-#: src/help.rs:25 src/help.rs:43
+#: src/help.rs:25 src/help.rs:47
 msgid "Context menu"
 msgstr ""
 
-#: src/help.rs:25 src/help.rs:43
+#: src/help.rs:25 src/help.rs:47
 msgid "Right click, Menu key or Shift+F10"
 msgstr ""
 
-#: src/help.rs:29 src/map_view.rs:673
+#: src/help.rs:29 src/map_view.rs:705
 msgid "Map"
 msgstr ""
 
@@ -181,103 +181,111 @@ msgstr ""
 msgid "Context menu of a place or marker"
 msgstr ""
 
-#: src/help.rs:40
+#: src/help.rs:41
+msgid "Favorite buttons below the map"
+msgstr ""
+
+#: src/help.rs:42
+msgid "Click to show, drag photos onto them, right click for the menu"
+msgstr ""
+
+#: src/help.rs:44
 msgid "Fan out a group"
 msgstr ""
 
-#: src/help.rs:41
+#: src/help.rs:45
 msgid "Close the fan"
 msgstr ""
 
-#: src/help.rs:41
+#: src/help.rs:45
 msgid "Escape or click on the map"
 msgstr ""
 
-#: src/help.rs:42
+#: src/help.rs:46
 msgid "Reach the markers"
 msgstr ""
 
-#: src/help.rs:42
+#: src/help.rs:46
 msgid "Tab and Shift+Tab"
 msgstr ""
 
-#: src/help.rs:44
+#: src/help.rs:48
 msgid "Arrow keys, + and -"
 msgstr ""
 
-#: src/help.rs:44
+#: src/help.rs:48
 msgid "Move and zoom (map focused)"
 msgstr ""
 
-#: src/help.rs:48
+#: src/help.rs:52
 msgid "Large view"
 msgstr ""
 
-#: src/help.rs:50
+#: src/help.rs:54
 msgid "Mouse wheel, + and -"
 msgstr ""
 
-#: src/help.rs:50
+#: src/help.rs:54
 msgid "Zoom"
 msgstr ""
 
-#: src/help.rs:51
+#: src/help.rs:55
 msgid "0 / 1, or double click"
 msgstr ""
 
-#: src/help.rs:51
+#: src/help.rs:55
 msgid "Fit to window / original size"
 msgstr ""
 
-#: src/help.rs:52
+#: src/help.rs:56
 msgid "Drag, arrow keys"
 msgstr ""
 
-#: src/help.rs:52
+#: src/help.rs:56
 msgid "Move"
 msgstr ""
 
-#: src/help.rs:53
+#: src/help.rs:57
 msgid "Page Up / Page Down, arrow keys"
 msgstr ""
 
-#: src/help.rs:53
+#: src/help.rs:57
 msgid "Previous / next photo"
 msgstr ""
 
-#: src/help.rs:54
+#: src/help.rs:58
 msgid "Close"
 msgstr ""
 
-#: src/help.rs:54
+#: src/help.rs:58
 msgid "Escape"
 msgstr ""
 
-#: src/help.rs:58
+#: src/help.rs:62
 msgid "General"
 msgstr ""
 
-#: src/help.rs:60
+#: src/help.rs:64
 msgid "Ctrl+G"
 msgstr ""
 
-#: src/help.rs:61
+#: src/help.rs:65
 msgid "Ctrl+,"
 msgstr ""
 
-#: src/help.rs:61 src/main.rs:291 src/preferences.rs:20
+#: src/help.rs:65 src/main.rs:291 src/preferences.rs:20
 msgid "Preferences"
 msgstr ""
 
-#: src/help.rs:62
+#: src/help.rs:66
 msgid "F1"
 msgstr ""
 
-#: src/help.rs:62 src/help.rs:103 src/main.rs:292
+#: src/help.rs:66 src/help.rs:107 src/main.rs:292
 msgid "Help"
 msgstr ""
 
-#: src/help.rs:73
+#: src/help.rs:77
 msgid "Photos with coordinates appear on the map. To give photos a position, select them in a panel, right click the place on the map and choose “Apply coordinates…”. The files are changed directly and there is no undo."
 msgstr ""
 
@@ -303,53 +311,53 @@ msgstr ""
 msgid "OK"
 msgstr ""
 
-#: src/map_view.rs:344
+#: src/map_view.rs:345
 msgid "{n} photos"
 msgstr ""
 
-#: src/map_view.rs:431
+#: src/map_view.rs:432 src/map_view.rs:743
 msgid "Favorite {name}"
 msgstr ""
 
-#: src/map_view.rs:439
+#: src/map_view.rs:440
 msgid "both panels"
 msgstr ""
 
-#: src/map_view.rs:849
+#: src/map_view.rs:976
 msgid "Apply coordinates…"
 msgstr ""
 
-#: src/map_view.rs:852
+#: src/map_view.rs:979
 msgid "Apply coordinates… ({n} photo)"
 msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/map_view.rs:868 src/photo_panel.rs:209
+#: src/map_view.rs:995 src/photo_panel.rs:209
 msgid "View large"
 msgstr ""
 
-#: src/map_view.rs:873
+#: src/map_view.rs:1000
 msgid "Show group photos…"
 msgstr ""
 
-#: src/map_view.rs:884
+#: src/map_view.rs:1011
 msgid "Edit favorite…"
 msgstr ""
 
-#: src/map_view.rs:889
+#: src/map_view.rs:1016
 msgid "Delete favorite…"
 msgstr ""
 
-#: src/map_view.rs:895
+#: src/map_view.rs:1022
 msgid "Create favorite…"
 msgstr ""
 
-#: src/map_view.rs:1465
+#: src/map_view.rs:1592
 msgid "Zoom in (double click)"
 msgstr ""
 
-#: src/map_view.rs:1467
+#: src/map_view.rs:1594
 msgid "Fan out (double click)"
 msgstr ""
 

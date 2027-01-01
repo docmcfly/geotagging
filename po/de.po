@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 19:57+0100\n"
+"POT-Creation-Date: 2027-01-01 20:09+0100\n"
 "PO-Revision-Date: 2026-12-27 12:29+0100\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -60,7 +60,7 @@ msgstr "Löschen"
 msgid "Date unknown"
 msgstr "Aufnahmedatum unbekannt"
 
-#: src/coordinates.rs:157 src/help.rs:60
+#: src/coordinates.rs:157 src/help.rs:64
 msgid "Enter coordinates"
 msgstr "Koordinaten eingeben"
 
@@ -72,7 +72,7 @@ msgstr "Breite und Länge, zum Beispiel aus einer Webkarte kopiert."
 msgid "Apply to selection"
 msgstr "Auf Auswahl übernehmen"
 
-#: src/coordinates.rs:166 src/help.rs:23
+#: src/coordinates.rs:166 src/help.rs:23 src/map_view.rs:739
 msgid "Show on map"
 msgstr "Auf der Karte zeigen"
 
@@ -112,11 +112,11 @@ msgstr "Favorit löschen?"
 msgid "Delete"
 msgstr "Löschen"
 
-#: src/group_dialog.rs:65 src/map_view.rs:437
+#: src/group_dialog.rs:65 src/map_view.rs:438
 msgid "left panel"
 msgstr "linkes Panel"
 
-#: src/group_dialog.rs:65 src/map_view.rs:438
+#: src/group_dialog.rs:65 src/map_view.rs:439
 msgid "right panel"
 msgstr "rechtes Panel"
 
@@ -136,7 +136,7 @@ msgstr "Klick, mit Strg oder Umschalt für mehrere"
 msgid "Select"
 msgstr "Auswählen"
 
-#: src/help.rs:23 src/help.rs:24 src/help.rs:40
+#: src/help.rs:23 src/help.rs:24 src/help.rs:44
 msgid "Double click or Enter"
 msgstr "Doppelklick oder Eingabetaste"
 
@@ -144,15 +144,15 @@ msgstr "Doppelklick oder Eingabetaste"
 msgid "View large (without coordinates)"
 msgstr "Groß anzeigen (ohne Koordinaten)"
 
-#: src/help.rs:25 src/help.rs:43
+#: src/help.rs:25 src/help.rs:47
 msgid "Context menu"
 msgstr "Kontextmenü"
 
-#: src/help.rs:25 src/help.rs:43
+#: src/help.rs:25 src/help.rs:47
 msgid "Right click, Menu key or Shift+F10"
 msgstr "Rechtsklick, Menütaste oder Umschalt+F10"
 
-#: src/help.rs:29 src/map_view.rs:673
+#: src/help.rs:29 src/map_view.rs:705
 msgid "Map"
 msgstr "Karte"
 
@@ -180,103 +180,111 @@ msgstr "Favorit erstellen, bearbeiten oder löschen"
 msgid "Context menu of a place or marker"
 msgstr "Kontextmenü eines Orts oder Markers"
 
-#: src/help.rs:40
+#: src/help.rs:41
+msgid "Favorite buttons below the map"
+msgstr "Favoritenknöpfe unter der Karte"
+
+#: src/help.rs:42
+msgid "Click to show, drag photos onto them, right click for the menu"
+msgstr "Klick zeigt den Ort, Fotos darauf ziehen, Rechtsklick für das Menü"
+
+#: src/help.rs:44
 msgid "Fan out a group"
 msgstr "Gruppe auffächern"
 
-#: src/help.rs:41
+#: src/help.rs:45
 msgid "Close the fan"
 msgstr "Fächer schließen"
 
-#: src/help.rs:41
+#: src/help.rs:45
 msgid "Escape or click on the map"
 msgstr "Esc oder Klick auf die Karte"
 
-#: src/help.rs:42
+#: src/help.rs:46
 msgid "Reach the markers"
 msgstr "Marker erreichen"
 
-#: src/help.rs:42
+#: src/help.rs:46
 msgid "Tab and Shift+Tab"
 msgstr "Tab und Umschalt+Tab"
 
-#: src/help.rs:44
+#: src/help.rs:48
 msgid "Arrow keys, + and -"
 msgstr "Pfeiltasten, + und -"
 
-#: src/help.rs:44
+#: src/help.rs:48
 msgid "Move and zoom (map focused)"
 msgstr "Bewegen und zoomen (Karte im Fokus)"
 
-#: src/help.rs:48
+#: src/help.rs:52
 msgid "Large view"
 msgstr "Großansicht"
 
-#: src/help.rs:50
+#: src/help.rs:54
 msgid "Mouse wheel, + and -"
 msgstr "Mausrad, + und -"
 
-#: src/help.rs:50
+#: src/help.rs:54
 msgid "Zoom"
 msgstr "Zoomen"
 
-#: src/help.rs:51
+#: src/help.rs:55
 msgid "0 / 1, or double click"
 msgstr "0 / 1 oder Doppelklick"
 
-#: src/help.rs:51
+#: src/help.rs:55
 msgid "Fit to window / original size"
 msgstr "Einpassen / Originalgröße"
 
-#: src/help.rs:52
+#: src/help.rs:56
 msgid "Drag, arrow keys"
 msgstr "Ziehen, Pfeiltasten"
 
-#: src/help.rs:52
+#: src/help.rs:56
 msgid "Move"
 msgstr "Verschieben"
 
-#: src/help.rs:53
+#: src/help.rs:57
 msgid "Page Up / Page Down, arrow keys"
 msgstr "Bild auf / Bild ab, Pfeiltasten"
 
-#: src/help.rs:53
+#: src/help.rs:57
 msgid "Previous / next photo"
 msgstr "Voriges / nächstes Foto"
 
-#: src/help.rs:54
+#: src/help.rs:58
 msgid "Close"
 msgstr "Schließen"
 
-#: src/help.rs:54
+#: src/help.rs:58
 msgid "Escape"
 msgstr "Esc"
 
-#: src/help.rs:58
+#: src/help.rs:62
 msgid "General"
 msgstr "Allgemein"
 
-#: src/help.rs:60
+#: src/help.rs:64
 msgid "Ctrl+G"
 msgstr "Strg+G"
 
-#: src/help.rs:61
+#: src/help.rs:65
 msgid "Ctrl+,"
 msgstr "Strg+,"
 
-#: src/help.rs:61 src/main.rs:291 src/preferences.rs:20
+#: src/help.rs:65 src/main.rs:291 src/preferences.rs:20
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: src/help.rs:62
+#: src/help.rs:66
 msgid "F1"
 msgstr "F1"
 
-#: src/help.rs:62 src/help.rs:103 src/main.rs:292
+#: src/help.rs:66 src/help.rs:107 src/main.rs:292
 msgid "Help"
 msgstr "Hilfe"
 
-#: src/help.rs:73
+#: src/help.rs:77
 msgid "Photos with coordinates appear on the map. To give photos a position, select them in a panel, right click the place on the map and choose “Apply coordinates…”. The files are changed directly and there is no undo."
 msgstr "Fotos mit Koordinaten erscheinen auf der Karte. Um Fotos eine Position zu geben, wähle sie in einem Panel aus, klicke mit der rechten Taste auf die Stelle in der Karte und wähle „Koordinaten übernehmen…“. Die Dateien werden direkt geändert, und es gibt kein Rückgängig."
 
@@ -302,53 +310,53 @@ msgstr "Nicht alle Fotos konnten geschrieben werden"
 msgid "OK"
 msgstr "OK"
 
-#: src/map_view.rs:344
+#: src/map_view.rs:345
 msgid "{n} photos"
 msgstr "{n} Fotos"
 
-#: src/map_view.rs:431
+#: src/map_view.rs:432 src/map_view.rs:743
 msgid "Favorite {name}"
 msgstr "Favorit {name}"
 
-#: src/map_view.rs:439
+#: src/map_view.rs:440
 msgid "both panels"
 msgstr "beide Panels"
 
-#: src/map_view.rs:849
+#: src/map_view.rs:976
 msgid "Apply coordinates…"
 msgstr "Koordinaten übernehmen…"
 
-#: src/map_view.rs:852
+#: src/map_view.rs:979
 msgid "Apply coordinates… ({n} photo)"
 msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] "Koordinaten übernehmen… ({n} Foto)"
 msgstr[1] "Koordinaten übernehmen… ({n} Fotos)"
 
-#: src/map_view.rs:868 src/photo_panel.rs:209
+#: src/map_view.rs:995 src/photo_panel.rs:209
 msgid "View large"
 msgstr "Groß anzeigen"
 
-#: src/map_view.rs:873
+#: src/map_view.rs:1000
 msgid "Show group photos…"
 msgstr "Gruppenbilder anzeigen…"
 
-#: src/map_view.rs:884
+#: src/map_view.rs:1011
 msgid "Edit favorite…"
 msgstr "Favorit bearbeiten…"
 
-#: src/map_view.rs:889
+#: src/map_view.rs:1016
 msgid "Delete favorite…"
 msgstr "Favorit löschen…"
 
-#: src/map_view.rs:895
+#: src/map_view.rs:1022
 msgid "Create favorite…"
 msgstr "Favorit erstellen…"
 
-#: src/map_view.rs:1465
+#: src/map_view.rs:1592
 msgid "Zoom in (double click)"
 msgstr "Hineinzoomen (Doppelklick)"
 
-#: src/map_view.rs:1467
+#: src/map_view.rs:1594
 msgid "Fan out (double click)"
 msgstr "Auffächern (Doppelklick)"
 

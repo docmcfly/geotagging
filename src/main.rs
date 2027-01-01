@@ -268,7 +268,7 @@ fn build_ui(app: &adw::Application) {
     let east_split = adw::OverlaySplitView::builder()
         .sidebar_position(gtk::PackType::End) // sidebar on the right instead of the left
         .sidebar(&east.widget)
-        .content(map.widget())
+        .content(map.view())
         .min_sidebar_width(320.0)
         .max_sidebar_width(480.0)
         .build();

@@ -37,6 +37,10 @@ fn sections() -> Vec<Section> {
                     tr("Create, edit or delete a favorite"),
                     tr("Context menu of a place or marker"),
                 ),
+                pair(
+                    tr("Favorite buttons below the map"),
+                    tr("Click to show, drag photos onto them, right click for the menu"),
+                ),
                 pair(tr("Fan out a group"), tr("Double click or Enter")),
                 pair(tr("Close the fan"), tr("Escape or click on the map")),
                 pair(tr("Reach the markers"), tr("Tab and Shift+Tab")),
