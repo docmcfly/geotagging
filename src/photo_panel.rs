@@ -897,6 +897,13 @@ fn thumbnail_factory(
                 .build();
         }
 
+        // What a screen reader says: the name, and whether there are coordinates. The
+        // symbol shows and hides with `has-gps`, so it tells when to update.
+        badge.connect_visible_notify(clone!(
+            #[weak]
+            item,
+            move |badge| name_item(&item, badge.is_visible())
+        ));
         context.attach(&cell, item);
         item.set_child(Some(&cell));
 
@@ -922,6 +929,7 @@ fn thumbnail_factory(
 
         let photo = photo_object.photo();
         label.set_text(&photo.file_name());
+        name_item(item, photo.gps.is_some());
 
         // Until the thumbnail is there the cell stays empty (it may still carry the
         // picture of an earlier photo).
@@ -955,6 +963,20 @@ fn thumbnail_factory(
     });
 
     factory
+}
+
+/// Sets what a screen reader says for a cell of the grid.
+fn name_item(item: &gtk::ListItem, has_gps: bool) {
+    let Some(photo) = item.item().and_downcast::<PhotoObject>() else {
+        return;
+    };
+    let name = photo.photo().file_name();
+    let position = if has_gps {
+        tr("Has GPS data")
+    } else {
+        tr("no coordinates")
+    };
+    item.set_accessible_label(&format!("{name}, {position}"));
 }
 
 /// Fetches picture, label and GPS symbol from the cell built in `setup`.

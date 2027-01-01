@@ -11,7 +11,7 @@ use crate::photo_object::PhotoObject;
 use crate::thumbnails;
 
 /// Readable coordinate with compass directions instead of signs:
-/// `52.394800° N, 9.634600° E`.
+/// `52.374500° N, 9.738600° E`.
 pub fn format_coordinate(lat: f64, lon: f64) -> String {
     let ns = if lat >= 0.0 { 'N' } else { 'S' };
     let ew = if lon >= 0.0 { 'E' } else { 'W' };
@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn coordinates_use_compass_directions() {
-        assert_eq!(format_coordinate(52.3948, 9.6346), "52.394800° N, 9.634600° E");
+        assert_eq!(format_coordinate(52.3745, 9.7386), "52.374500° N, 9.738600° E");
         assert_eq!(format_coordinate(-33.9, -70.5), "33.900000° S, 70.500000° W");
     }
 }

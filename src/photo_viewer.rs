@@ -353,6 +353,7 @@ impl Viewer {
 
         let data = photo.photo();
         self.title.set_title(&data.file_name());
+        self.picture.set_alternative_text(Some(&data.file_name()));
         let date = data.taken.clone().unwrap_or_else(|| tr("Date unknown"));
         let subtitle = match position {
             Some(position) => tr_f(

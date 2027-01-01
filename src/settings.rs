@@ -39,21 +39,29 @@ fn default_color(panel: usize) -> gdk::RGBA {
 }
 
 /// CSS that applies the panel colors to the widgets:
-///   - `panel-N` on the marker frame and tip (the photo comes from panel N)
+///   - `panel-N` on the marker frame and tip (a photo comes from panel N). The left
+///     half of the frame belongs to the left panel, the right half to the right one.
+///     The tip sits on the left and therefore follows the left panel.
 ///   - `panel-accent-N` as a colored line below the panel's header bar
 fn colors_css(colors: &[gdk::RGBA]) -> String {
-    colors
-        .iter()
-        .enumerate()
-        .map(|(i, color)| {
-            let c = color.to_str();
-            format!(
-                ".photo-marker-frame.panel-{i} {{ background: {c}; }}
-                 .photo-marker-tip.panel-{i} {{ color: {c}; }}
-                 .panel-accent-{i} {{ border-bottom: 3px solid {c}; }}\n"
-            )
-        })
-        .collect()
+    let [left, right] = colors else {
+        unreachable!("one color per panel");
+    };
+    let (left, right) = (left.to_str(), right.to_str());
+    // A gradient with two hard stops gives two halves. The last rule is the most
+    // specific one and wins for markers with photos from both panels.
+    let halves = |a: &str, b: &str| format!("linear-gradient(to right, {a} 50%, {b} 50%)");
+    format!(
+        ".photo-marker-frame.panel-0 {{ background: {}; }}
+         .photo-marker-frame.panel-1 {{ background: {}; }}
+         .photo-marker-frame.panel-0.panel-1 {{ background: {}; }}
+         .photo-marker-tip.panel-0 {{ color: {left}; }}
+         .panel-accent-0 {{ border-bottom: 3px solid {left}; }}
+         .panel-accent-1 {{ border-bottom: 3px solid {right}; }}\n",
+        halves(&left, "white"),
+        halves("white", &right),
+        halves(&left, &right),
+    )
 }
 
 impl Settings {
@@ -91,10 +99,13 @@ impl Settings {
         // Without a display (tests) there is nothing to style.
         let provider = gdk::Display::default().map(|display| {
             let provider = gtk::CssProvider::new();
+            // One step above the marker CSS: between providers of equal priority
+            // the one added later wins, however specific the selectors are. The
+            // white default of the markers would hide the panel colors.
             gtk::style_context_add_provider_for_display(
                 &display,
                 &provider,
-                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
             );
             provider
         });

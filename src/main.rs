@@ -5,10 +5,12 @@
 #![allow(dead_code)]
 
 mod apply_dialog;
+mod coordinates;
 mod folder_tree;
 mod gps_writer;
 mod group_dialog;
 mod grouping;
+mod help;
 mod i18n;
 mod locate;
 mod map_view;
@@ -259,7 +261,12 @@ fn build_ui(app: &adw::Application) {
     let header = adw::HeaderBar::new();
     // Main menu on the right of the header bar.
     let menu = gio::Menu::new();
+    menu.append(
+        Some(&i18n::tr("Enter coordinates…")),
+        Some("app.enter-coordinates"),
+    );
     menu.append(Some(&i18n::tr("Preferences")), Some("app.preferences"));
+    menu.append(Some(&i18n::tr("Help")), Some("app.help"));
     let menu_button = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .menu_model(&menu)
@@ -295,6 +302,24 @@ fn build_ui(app: &adw::Application) {
     ));
     app.add_action(&preferences);
     app.set_accels_for_action("app.preferences", &["<Control>comma"]);
+
+    let enter = gio::SimpleAction::new("enter-coordinates", None);
+    enter.connect_activate(clone!(
+        #[weak]
+        map,
+        move |_, _| map.enter_coordinates()
+    ));
+    app.add_action(&enter);
+    app.set_accels_for_action("app.enter-coordinates", &["<Control>g"]);
+
+    let help = gio::SimpleAction::new("help", None);
+    help.connect_activate(clone!(
+        #[weak]
+        window,
+        move |_, _| help::show(&window)
+    ));
+    app.add_action(&help);
+    app.set_accels_for_action("app.help", &["F1", "<Control>question"]);
 
     // The photo viewer is a window of its own: it goes when the main window goes.
     window.connect_close_request(|_| {

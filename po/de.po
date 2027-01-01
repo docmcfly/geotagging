@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 14:17+0100\n"
+"POT-Creation-Date: 2027-01-01 11:15+0100\n"
 "PO-Revision-Date: 2026-12-27 12:29+0100\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -37,7 +37,7 @@ msgstr "Koordinaten übernehmen?"
 msgid "Apply"
 msgstr "Übernehmen"
 
-#: src/apply_dialog.rs:56 src/apply_dialog.rs:94
+#: src/apply_dialog.rs:56 src/apply_dialog.rs:94 src/coordinates.rs:164
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -55,63 +55,235 @@ msgstr "Koordinaten löschen?"
 msgid "Remove"
 msgstr "Löschen"
 
-#: src/apply_dialog.rs:117 src/photo_viewer.rs:356
+#: src/apply_dialog.rs:117 src/photo_viewer.rs:357
 msgid "Date unknown"
 msgstr "Aufnahmedatum unbekannt"
+
+#: src/coordinates.rs:157 src/help.rs:52
+msgid "Enter coordinates"
+msgstr "Koordinaten eingeben"
+
+#: src/coordinates.rs:158
+msgid "Latitude and longitude, for example copied from a web map."
+msgstr "Breite und Länge, zum Beispiel aus einer Webkarte kopiert."
+
+#: src/coordinates.rs:165
+msgid "Apply to selection"
+msgstr "Auf Auswahl übernehmen"
+
+#: src/coordinates.rs:166 src/help.rs:23
+msgid "Show on map"
+msgstr "Auf der Karte zeigen"
+
+#: src/coordinates.rs:180
+msgid "Not understood yet"
+msgstr "Noch nicht verstanden"
 
 #: src/group_dialog.rs:91
 msgid "Photos at this location ({n})"
 msgstr "Fotos an diesem Ort ({n})"
 
-#: src/main.rs:140
+#: src/help.rs:20
+msgid "Photos in a panel"
+msgstr "Fotos in einem Panel"
+
+#: src/help.rs:22
+msgid "Click, with Ctrl or Shift for several"
+msgstr "Klick, mit Strg oder Umschalt für mehrere"
+
+#: src/help.rs:22
+msgid "Select"
+msgstr "Auswählen"
+
+#: src/help.rs:23 src/help.rs:24 src/help.rs:32
+msgid "Double click or Enter"
+msgstr "Doppelklick oder Eingabetaste"
+
+#: src/help.rs:24
+msgid "View large (without coordinates)"
+msgstr "Groß anzeigen (ohne Koordinaten)"
+
+#: src/help.rs:25 src/help.rs:35
+msgid "Context menu"
+msgstr "Kontextmenü"
+
+#: src/help.rs:25 src/help.rs:35
+msgid "Right click, Menu key or Shift+F10"
+msgstr "Rechtsklick, Menütaste oder Umschalt+F10"
+
+#: src/help.rs:29 src/map_view.rs:591
+msgid "Map"
+msgstr "Karte"
+
+#: src/help.rs:31
+msgid "Apply coordinates"
+msgstr "Koordinaten übernehmen"
+
+#: src/help.rs:31
+msgid "Right click on the place"
+msgstr "Rechtsklick auf die Stelle"
+
+#: src/help.rs:32
+msgid "Fan out a group"
+msgstr "Gruppe auffächern"
+
+#: src/help.rs:33
+msgid "Close the fan"
+msgstr "Fächer schließen"
+
+#: src/help.rs:33
+msgid "Escape or click on the map"
+msgstr "Esc oder Klick auf die Karte"
+
+#: src/help.rs:34
+msgid "Reach the markers"
+msgstr "Marker erreichen"
+
+#: src/help.rs:34
+msgid "Tab and Shift+Tab"
+msgstr "Tab und Umschalt+Tab"
+
+#: src/help.rs:36
+msgid "Arrow keys, + and -"
+msgstr "Pfeiltasten, + und -"
+
+#: src/help.rs:36
+msgid "Move and zoom (map focused)"
+msgstr "Bewegen und zoomen (Karte im Fokus)"
+
+#: src/help.rs:40
+msgid "Large view"
+msgstr "Großansicht"
+
+#: src/help.rs:42
+msgid "Mouse wheel, + and -"
+msgstr "Mausrad, + und -"
+
+#: src/help.rs:42
+msgid "Zoom"
+msgstr "Zoomen"
+
+#: src/help.rs:43
+msgid "0 / 1, or double click"
+msgstr "0 / 1 oder Doppelklick"
+
+#: src/help.rs:43
+msgid "Fit to window / original size"
+msgstr "Einpassen / Originalgröße"
+
+#: src/help.rs:44
+msgid "Drag, arrow keys"
+msgstr "Ziehen, Pfeiltasten"
+
+#: src/help.rs:44
+msgid "Move"
+msgstr "Verschieben"
+
+#: src/help.rs:45
+msgid "Page Up / Page Down, arrow keys"
+msgstr "Bild auf / Bild ab, Pfeiltasten"
+
+#: src/help.rs:45
+msgid "Previous / next photo"
+msgstr "Voriges / nächstes Foto"
+
+#: src/help.rs:46
+msgid "Close"
+msgstr "Schließen"
+
+#: src/help.rs:46
+msgid "Escape"
+msgstr "Esc"
+
+#: src/help.rs:50
+msgid "General"
+msgstr "Allgemein"
+
+#: src/help.rs:52
+msgid "Ctrl+G"
+msgstr "Strg+G"
+
+#: src/help.rs:53
+msgid "Ctrl+,"
+msgstr "Strg+,"
+
+#: src/help.rs:53 src/main.rs:268 src/preferences.rs:20
+msgid "Preferences"
+msgstr "Einstellungen"
+
+#: src/help.rs:54
+msgid "F1"
+msgstr "F1"
+
+#: src/help.rs:54 src/help.rs:95 src/main.rs:269
+msgid "Help"
+msgstr "Hilfe"
+
+#: src/help.rs:65
+msgid "Photos with coordinates appear on the map. To give photos a position, select them in a panel, right click the place on the map and choose “Apply coordinates…”. The files are changed directly and there is no undo."
+msgstr "Fotos mit Koordinaten erscheinen auf der Karte. Um Fotos eine Position zu geben, wähle sie in einem Panel aus, klicke mit der rechten Taste auf die Stelle in der Karte und wähle „Koordinaten übernehmen…“. Die Dateien werden direkt geändert, und es gibt kein Rückgängig."
+
+#: src/main.rs:143
 msgid "No photos selected"
 msgstr "Keine Fotos ausgewählt"
 
-#: src/main.rs:143
+#: src/main.rs:146
 msgid "{n} photo selected"
 msgid_plural "{n} photos selected"
 msgstr[0] "{n} Foto ausgewählt"
 msgstr[1] "{n} Fotos ausgewählt"
 
-#: src/main.rs:261 src/preferences.rs:20
-msgid "Preferences"
-msgstr "Einstellungen"
+#: src/main.rs:265
+msgid "Enter coordinates…"
+msgstr "Koordinaten eingeben…"
 
-#: src/main.rs:361
+#: src/main.rs:387
 msgid "Not all photos could be written"
 msgstr "Nicht alle Fotos konnten geschrieben werden"
 
-#: src/main.rs:364 src/photo_viewer.rs:96
+#: src/main.rs:390 src/photo_viewer.rs:96
 msgid "OK"
 msgstr "OK"
 
-#: src/map_view.rs:304
+#: src/map_view.rs:324
 msgid "{n} photos"
 msgstr "{n} Fotos"
 
-#: src/map_view.rs:675
+#: src/map_view.rs:378
+msgid "left panel"
+msgstr "linkes Panel"
+
+#: src/map_view.rs:379
+msgid "right panel"
+msgstr "rechtes Panel"
+
+#: src/map_view.rs:380
+msgid "both panels"
+msgstr "beide Panels"
+
+#: src/map_view.rs:721
 msgid "Apply coordinates…"
 msgstr "Koordinaten übernehmen…"
 
-#: src/map_view.rs:678
+#: src/map_view.rs:724
 msgid "Apply coordinates… ({n} photo)"
 msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] "Koordinaten übernehmen… ({n} Foto)"
 msgstr[1] "Koordinaten übernehmen… ({n} Fotos)"
 
-#: src/map_view.rs:694 src/photo_panel.rs:144
+#: src/map_view.rs:740 src/photo_panel.rs:144
 msgid "View large"
 msgstr "Groß anzeigen"
 
-#: src/map_view.rs:699
+#: src/map_view.rs:745
 msgid "Show group photos…"
 msgstr "Gruppenbilder anzeigen…"
 
-#: src/map_view.rs:1008
+#: src/map_view.rs:1249
 msgid "Zoom in (double click)"
 msgstr "Hineinzoomen (Doppelklick)"
 
-#: src/map_view.rs:1010
+#: src/map_view.rs:1251
 msgid "Fan out (double click)"
 msgstr "Auffächern (Doppelklick)"
 
@@ -165,7 +337,7 @@ msgstr "Fotos sortieren"
 
 #: src/photo_panel.rs:371
 msgid "Choose root folder…"
-msgstr "Root-Ordner wählen…"
+msgstr "Hauptordner wählen…"
 
 #: src/photo_panel.rs:375 src/preferences.rs:96 src/preferences.rs:130
 msgid "Choose folder"
@@ -173,7 +345,7 @@ msgstr "Ordner wählen"
 
 #: src/photo_panel.rs:701
 msgid "Choose root folder"
-msgstr "Root-Ordner wählen"
+msgstr "Hauptordner wählen"
 
 #: src/photo_panel.rs:761
 msgid "Reading folder…"
@@ -195,9 +367,13 @@ msgstr "Fehler beim Lesen der Fotos"
 msgid "Loading {loaded} of {total}…"
 msgstr "Lade {loaded} von {total}…"
 
-#: src/photo_panel.rs:883
+#: src/photo_panel.rs:883 src/photo_panel.rs:975
 msgid "Has GPS data"
 msgstr "Hat GPS-Daten"
+
+#: src/photo_panel.rs:977
+msgid "no coordinates"
+msgstr "ohne Koordinaten"
 
 #: src/photo_viewer.rs:93
 msgid "The photo could not be opened"
@@ -227,7 +403,7 @@ msgstr "Nächstes Foto (Bild ab)"
 msgid "The picture could not be loaded"
 msgstr "Das Bild konnte nicht geladen werden"
 
-#: src/photo_viewer.rs:359
+#: src/photo_viewer.rs:360
 msgid "{position} of {count} · {date}"
 msgstr "{position} von {count} · {date}"
 
@@ -240,8 +416,8 @@ msgid "Panel colors"
 msgstr "Panel-Farben"
 
 #: src/preferences.rs:30
-msgid "Photos on the map get a frame in the color of the panel they come from."
-msgstr "Fotos auf der Karte werden mit der Farbe des Panels umrahmt, aus dem sie stammen."
+msgid "The left half of a marker frame shows the color of the left panel, the right half that of the right panel, if photos from it are there."
+msgstr "Die linke Hälfte eines Markerrahmens zeigt die Farbe des linken Panels, die rechte die des rechten, wenn Fotos daraus dabei sind."
 
 #: src/preferences.rs:33 src/preferences.rs:57
 msgid "Left panel"
@@ -270,3 +446,6 @@ msgstr "Angezeigter Ordner"
 #: src/preferences.rs:86
 msgid "None yet"
 msgstr "Noch keiner"
+
+#~ msgid "Photos on the map get a frame in the color of the panel they come from."
+#~ msgstr "Fotos auf der Karte werden mit der Farbe des Panels umrahmt, aus dem sie stammen."

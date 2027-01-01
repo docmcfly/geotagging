@@ -100,11 +100,11 @@ mod tests {
         let date = || std::fs::metadata(&path).unwrap().modified().unwrap();
         assert_eq!(Photo::load(path.clone()).gps, None);
 
-        write_gps(&path, 52.3948, -9.6346).unwrap();
+        write_gps(&path, 52.3745, -9.7386).unwrap();
 
         let (lat, lon) = Photo::load(path.clone()).gps.expect("GPS read");
-        assert!((lat - 52.3948).abs() < 1e-4, "lat = {lat}");
-        assert!((lon + 9.6346).abs() < 1e-4, "lon = {lon}");
+        assert!((lat - 52.3745).abs() < 1e-4, "lat = {lat}");
+        assert!((lon + 9.7386).abs() < 1e-4, "lon = {lon}");
 
         // Overwriting replaces the old position.
         write_gps(&path, -10.5, 20.25).unwrap();

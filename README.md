@@ -8,6 +8,13 @@ Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
 
 Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
 
+* 0.8.0 :: ADD: "Enter coordinates…" to apply or look up a typed or pasted position.
+* 0.8.0 :: ADD: Help dialog with all mouse gestures and keys.
+* 0.8.0 :: UPD: The map and its markers can be used with the keyboard, and screen readers get names for markers and photos.
+* 0.8.0 :: UPD: Marker frames are split: the left half shows the left panel's color, the right half the right panel's.
+* 0.8.0 :: UPD: The window with all photos of a group shows the panel of each photo with the same split frame.
+* 0.8.0 :: FIX: Markers on the map show the color of their panel again instead of a white frame.
+* 0.8.0 :: CLN: Examples and test data use the coordinates of the Kröpcke in Hanover.
 * 0.7.0 :: UPD: Writing or removing coordinates keeps the date of the file.
 * 0.7.0 :: MTN: Harmless warnings about photo metadata are hidden unless `G_MESSAGES_DEBUG` is set; own messages go through GLib logging.
 * 0.7.0 :: ADD: The panels remember their folders, which can also be changed in the preferences. Photos can be sorted by name, date taken or whether they have coordinates.
@@ -64,7 +71,7 @@ xvfb-run -a cargo test
 
 ## Configuration
 
-Open the preferences with the main menu or `Ctrl+,` to choose the color of each panel. Photos on the map get a frame in the color of the panel they come from. A group with photos from both panels has a white frame.
+Open the preferences with the main menu or `Ctrl+,` to choose the color of each panel. The left half of a marker frame shows the color of the left panel, the right half that of the right panel, if photos from it are there. A half without photos stays white; the tip of a marker belongs to the left half. The window with all photos of a group frames each photo the same way.
 
 The page "Folders" shows the root folder and the shown folder of each panel and lets you change them. A folder chosen outside the root becomes the root as well.
 
@@ -113,6 +120,14 @@ A double click (or `Enter`) on a photo in a panel centers the map on it and show
 
 Afterwards the selection is cleared, so the next coordinate does not hit the same photos by mistake. Selected photos that already have a position get the new one. The confirmation dialog says how many positions will be replaced.
 
+### Entering coordinates
+
+"Enter coordinates…" in the main menu (`Ctrl+G`) takes a typed or pasted position, for example `52.3745, 9.7386`, `52,3745 9,7386`, `52°22'28"N 9°44'19"E` or a `geo:` address. "Show on map" flies there and opens the context menu; "Apply to selection" writes it into the selected photos after the usual confirmation.
+
+### Keyboard
+
+`F1` opens the help with all gestures and keys. `Tab` reaches the map and then its markers; `Enter` fans out a group or opens the menu of a marker, and the `Menu` key or `Shift+F10` opens context menus. With the map focused the arrow keys move it and `+` and `-` zoom.
+
 ### Removing coordinates
 
 Right click a photo in a panel, or a marker with a tip, and choose "⚠ Remove coordinates…". In a panel this applies only to the photo you clicked. In the panel the menu also offers "Show on map" and opens from the keyboard with the `Menu` key or `Shift+F10`.
@@ -124,5 +139,7 @@ If a marker stands for several photos, the context menu also offers "Show group 
 Warnings and errors appear in the terminal, or in the system journal if the application was started from the desktop (`journalctl --user _COMM=geotagging`). `G_MESSAGES_DEBUG=all` also shows the detailed messages about photo metadata.
 
 ## Known issues
+
+* A screen reader cannot perceive the map tiles themselves. Whether the names of markers and photos are read well has not been checked with a screen reader yet.
 
 * The compass directions in coordinates (N, S, E, W) are not translated.

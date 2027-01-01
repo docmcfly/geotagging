@@ -14,7 +14,7 @@ use crate::i18n::{ntr_f, tr, tr_f};
 use crate::photo_object::PhotoObject;
 use crate::photo_panel::remove_label;
 use crate::photo_viewer;
-use crate::{group_dialog, grouping, locate, thumbnails};
+use crate::{coordinates, group_dialog, grouping, locate, thumbnails};
 
 /// Photos within this distance count as "at the same place". This absorbs the
 /// usual GPS inaccuracy. Independent of the zoom.
@@ -46,6 +46,12 @@ const MERGE_RADIUS_PX: f64 = MARKER_PX as f64 * MERGE_FACTOR;
 /// Duration of the map flight when fitting and for the start view (milliseconds).
 const VIEW_CHANGE_MS: u32 = 1000;
 
+/// How far the arrow keys move the map (pixels).
+const PAN_STEP: f64 = 80.0;
+
+/// Duration of a zoom step from the keyboard (milliseconds).
+const KEY_ZOOM_MS: u32 = 200;
+
 /// Free margin around the markers when the map is fitted to all photos.
 const FIT_MARGIN_PX: f64 = 24.0;
 
@@ -64,6 +70,14 @@ const FAN_LIMIT_FROM_M_PER_PX: f64 = 10.0;
 /// Look of the markers. GTK widgets are styled with CSS, much like a web page.
 /// The class names are our own.
 const MARKER_CSS: &str = "
+.photo-map:focus-visible {
+    outline: 3px solid #3584e4;
+    outline-offset: -3px;
+}
+.photo-marker:focus-visible {
+    outline: 3px solid #3584e4;
+    outline-offset: 2px;
+}
 .photo-marker-frame {
     background: white;
     padding: 3px;
@@ -71,6 +85,10 @@ const MARKER_CSS: &str = "
 }
 .photo-marker-tip {
     color: white;
+}
+/* Group window: keeps the frame colors from showing through beside the picture. */
+.photo-frame-inner {
+    background: @dialog_bg_color;
 }
 .photo-marker-merged {
     background: #c0bfbc;
@@ -151,7 +169,7 @@ enum MarkerKind {
 ///   ↑ tip = coordinate
 /// ```
 fn group_widget(texture: Option<&gdk::Texture>, count: usize, kind: MarkerKind) -> gtk::Box {
-    group_widget_with_picture(texture, count, kind, None).0
+    group_widget_with_picture(texture, count, kind, [false; 2]).0
 }
 
 /// Loads the thumbnail in the background and puts it into `picture` once it is
@@ -169,13 +187,13 @@ fn fill_picture(picture: &gtk::Picture, photos: &[&PhotoObject]) {
 }
 
 /// Like `group_widget`, but also returns the picture so the thumbnail can be
-/// delivered later. `panel` is the panel the photo comes from: it determines the
-/// frame color (from the settings).
+/// delivered later. `panels` says which panels the photos come from: it determines
+/// the frame colors (from the settings).
 fn group_widget_with_picture(
     texture: Option<&gdk::Texture>,
     count: usize,
     kind: MarkerKind,
-    panel: Option<usize>,
+    panels: [bool; 2],
 ) -> (gtk::Box, gtk::Picture) {
     let picture = gtk::Picture::builder()
         .content_fit(gtk::ContentFit::Cover)
@@ -228,9 +246,7 @@ fn group_widget_with_picture(
     // The frame is a Box because GtkBox honors the padding from the CSS.
     let frame = gtk::Box::builder().build();
     frame.add_css_class("photo-marker-frame");
-    if let Some(panel) = panel {
-        frame.add_css_class(&format!("panel-{panel}"));
-    }
+    add_panel_classes(&frame, panels);
     let is_merged = matches!(kind, MarkerKind::Merged | MarkerKind::MergedNeedsZoom);
     if is_merged {
         frame.add_css_class("photo-marker-merged");
@@ -240,9 +256,10 @@ fn group_widget_with_picture(
     // Side by side: the tip on the left (exact markers only), the frame on the right.
     let widget = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
+        .accessible_role(gtk::AccessibleRole::Button)
         .build();
     if kind == MarkerKind::Exact {
-        widget.append(&tip_widget(panel));
+        widget.append(&tip_widget(panels));
     } else if is_merged {
         // Invisible placeholder as wide as the tip. So the frame of a fuzzy marker sits
         // relative to the coordinate exactly where that of an exact one would. Without
@@ -254,9 +271,18 @@ fn group_widget_with_picture(
     (widget, picture)
 }
 
+/// `panel-N` for every panel the marker has photos from (see `colors_css`).
+fn add_panel_classes(widget: &impl IsA<gtk::Widget>, panels: [bool; 2]) {
+    for (panel, present) in panels.into_iter().enumerate() {
+        if present {
+            widget.add_css_class(&format!("panel-{panel}"));
+        }
+    }
+}
+
 /// The tip: a triangle that extends the upper edge of the frame to the left. Its
 /// apex is at the far top left. Drawn with Cairo (2D graphics library).
-fn tip_widget(panel: Option<usize>) -> gtk::DrawingArea {
+fn tip_widget(panels: [bool; 2]) -> gtk::DrawingArea {
     let tip = gtk::DrawingArea::builder()
         .content_width(TIP_PX)
         .content_height(TIP_PX)
@@ -265,9 +291,7 @@ fn tip_widget(panel: Option<usize>) -> gtk::DrawingArea {
     // The color of the tip comes from the CSS (`color`), so it changes together with
     // the frame when the user changes the panel color.
     tip.add_css_class("photo-marker-tip");
-    if let Some(panel) = panel {
-        tip.add_css_class(&format!("panel-{panel}"));
-    }
+    add_panel_classes(&tip, panels);
     tip.set_draw_func(|area, cr, width, height| {
         let color = area.color();
         let (w, h) = (f64::from(width), f64::from(height));
@@ -319,14 +343,10 @@ fn preferred_first<'a>(
     photos
 }
 
-/// The frame color of a marker: that of the panel ALL its photos come from. If
-/// they come from both, the frame stays neutral (white).
-fn common_panel(photos: &[&PhotoObject]) -> Option<usize> {
-    let first = photos.first()?.panel();
-    photos
-        .iter()
-        .all(|photo| photo.panel() == first)
-        .then_some(first)
+/// Which panels the photos of a marker come from: `[left, right]`. The left half
+/// of the frame stands for the left panel, the right half for the right one.
+fn panels_of(photos: &[&PhotoObject]) -> [bool; 2] {
+    std::array::from_fn(|panel| photos.iter().any(|photo| photo.panel() == panel))
 }
 
 /// One mouse pointer per widget of `PhotoMap::cursor_widgets`.
@@ -349,6 +369,21 @@ fn on_double_click(widget: &gtk::Box, action: Rc<dyn Fn()>) {
         }
     });
     widget.add_controller(gesture);
+}
+
+/// The key for a context menu, or `Shift+F10`.
+fn is_menu_key(key: gdk::Key, state: gdk::ModifierType) -> bool {
+    key == gdk::Key::Menu || (key == gdk::Key::F10 && state.contains(gdk::ModifierType::SHIFT_MASK))
+}
+
+/// What a screen reader says for a marker. The panel is only visible as a color.
+fn spoken_name(photos: &[&PhotoObject]) -> String {
+    let panel = match panels_of(photos) {
+        [true, false] => tr("left panel"),
+        [false, true] => tr("right panel"),
+        _ => tr("both panels"),
+    };
+    format!("{}, {panel}", tooltip(photos))
 }
 
 /// All photos of a 10 m cell with their mean position.
@@ -490,7 +525,10 @@ impl PhotoMap {
         click.connect_released(clone!(
             #[weak]
             map,
-            move |_, _, _, _| map.close_fan()
+            move |_, _, _, _| {
+                map.widget.grab_focus();
+                map.close_fan();
+            }
         ));
         map.widget.add_controller(click);
 
@@ -535,14 +573,26 @@ impl PhotoMap {
             map,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_, key, _, _| {
+            move |_, key, _, state| {
                 if key == gtk::gdk::Key::Escape {
                     map.close_fan();
+                }
+                if matches!(key, gdk::Key::Tab | gdk::Key::ISO_Left_Tab) {
+                    return map.move_to_marker(key == gdk::Key::ISO_Left_Tab);
+                }
+                // Only if the map itself has the focus, not one of its markers.
+                if map.map_is_focused() {
+                    return map.map_key(key, state);
                 }
                 glib::Propagation::Proceed
             }
         ));
         map.widget.add_controller(keys);
+        map.widget.set_focusable(true);
+        map.widget.add_css_class("photo-map");
+        map.widget
+            .upcast_ref::<gtk::Widget>()
+            .update_property(&[gtk::accessible::Property::Label(&tr("Map"))]);
 
         map
     }
@@ -796,6 +846,7 @@ impl PhotoMap {
         group: Vec<PhotoObject>,
         expand: Option<(String, Rc<dyn Fn()>)>,
     ) {
+        self.attach_marker_keys(widget, coords, group.clone(), expand.clone());
         let gesture = gtk::GestureClick::builder().button(3).build();
         let map = self.clone();
         gesture.connect_pressed(|gesture, _, _, _| {
@@ -824,6 +875,199 @@ impl PhotoMap {
             }
         ));
         widget.add_controller(gesture);
+    }
+
+    /// A marker is reached with `Tab`. `Enter` does what a double click does, or
+    /// opens the context menu where there is no double click; `Menu` and
+    /// `Shift+F10` always open the menu.
+    fn attach_marker_keys(
+        &self,
+        widget: &gtk::Box,
+        coords: Option<(f64, f64)>,
+        group: Vec<PhotoObject>,
+        expand: Option<(String, Rc<dyn Fn()>)>,
+    ) {
+        widget.add_css_class("photo-marker");
+        widget.set_focusable(true);
+
+        let keys = gtk::EventControllerKey::new();
+        let map = glib::clone::Downgrade::downgrade(self);
+        keys.connect_key_pressed(move |keys, key, _, state| {
+            let enter = matches!(
+                key,
+                gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::space
+            );
+            if !enter && !is_menu_key(key, state) {
+                return glib::Propagation::Proceed;
+            }
+            let (Some(map), Some(marker)) =
+                (glib::clone::Upgrade::upgrade(&map), keys.widget())
+            else {
+                return glib::Propagation::Proceed;
+            };
+            if let Some((_, expand)) = expand.as_ref().filter(|_| enter) {
+                // Later: the action removes the very marker that has the focus.
+                let expand = Rc::clone(expand);
+                glib::idle_add_local_once(move || {
+                    expand();
+                    map.widget.grab_focus();
+                });
+            } else if let Some(bounds) = marker.compute_bounds(&map.widget) {
+                map.show_context_menu(
+                    f64::from(bounds.center().x()),
+                    f64::from(bounds.center().y()),
+                    coords,
+                    group.clone(),
+                    expand.clone(),
+                );
+            }
+            glib::Propagation::Stop
+        });
+        widget.add_controller(keys);
+    }
+
+    /// The widget that has the keyboard focus in the window of the map.
+    fn focused(&self) -> Option<gtk::Widget> {
+        self.widget.root().and_then(|root| root.focus())
+    }
+
+    /// Is it the map itself? The inner map can take the focus as well.
+    fn map_is_focused(&self) -> bool {
+        let focused = self.focused();
+        focused.as_ref() == Some(self.widget.upcast_ref())
+            || focused == self.widget.map().map(|map| map.upcast())
+    }
+
+    /// The markers that can be seen, in the order of the layer.
+    fn marker_widgets(&self) -> Vec<gtk::Widget> {
+        let mut result = Vec::new();
+        let mut marker = self.layer.first_child();
+        while let Some(current) = marker {
+            if current.is_child_visible()
+                && let Some(widget) = current.first_child()
+                && widget.has_css_class("photo-marker")
+            {
+                result.push(widget);
+            }
+            marker = current.next_sibling();
+        }
+        result
+    }
+
+    /// `Tab` from the map goes through the markers. GTK does not do that by itself:
+    /// it does not look inside a widget that can take the focus. After the last
+    /// marker the focus moves on as usual.
+    fn move_to_marker(&self, backwards: bool) -> glib::Propagation {
+        let markers = self.marker_widgets();
+        let focused = self.focused();
+        let current = markers.iter().position(|m| Some(m) == focused.as_ref());
+        let target = match (current, backwards) {
+            (None, false) if self.map_is_focused() => markers.first().cloned(),
+            (Some(i), false) => markers.get(i + 1).cloned(),
+            (Some(0), true) => Some(self.widget.clone().upcast()),
+            (Some(i), true) => markers.get(i - 1).cloned(),
+            _ => None,
+        };
+        match target {
+            Some(widget) => {
+                widget.grab_focus();
+                glib::Propagation::Stop
+            }
+            None => glib::Propagation::Proceed,
+        }
+    }
+
+    /// The map with the keyboard: arrows move it, `+` and `-` zoom, `Menu` or
+    /// `Shift+F10` opens the menu for the middle of the view.
+    fn map_key(&self, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        let (dx, dy, dz) = match key {
+            gdk::Key::Left => (-PAN_STEP, 0.0, 0.0),
+            gdk::Key::Right => (PAN_STEP, 0.0, 0.0),
+            gdk::Key::Up => (0.0, -PAN_STEP, 0.0),
+            gdk::Key::Down => (0.0, PAN_STEP, 0.0),
+            gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add => (0.0, 0.0, 1.0),
+            gdk::Key::minus | gdk::Key::KP_Subtract => (0.0, 0.0, -1.0),
+            _ if is_menu_key(key, state) => {
+                self.show_menu_in_the_middle();
+                return glib::Propagation::Stop;
+            }
+            _ => return glib::Propagation::Proceed,
+        };
+        let (Some(viewport), Some(map)) = (self.widget.viewport(), self.widget.map()) else {
+            return glib::Propagation::Proceed;
+        };
+        if dz != 0.0 {
+            map.go_to_full_with_duration(
+                viewport.latitude(),
+                viewport.longitude(),
+                viewport.zoom_level() + dz,
+                KEY_ZOOM_MS,
+            );
+        } else {
+            let (lat, lon) = viewport.widget_coords_to_location(
+                &self.widget,
+                f64::from(self.widget.width()) / 2.0 + dx,
+                f64::from(self.widget.height()) / 2.0 + dy,
+            );
+            map.center_on(lat, lon);
+        }
+        glib::Propagation::Stop
+    }
+
+    /// The context menu for the middle of the view; the red dot shows the place.
+    fn show_menu_in_the_middle(&self) {
+        let Some(viewport) = self.widget.viewport() else {
+            return;
+        };
+        let (x, y) = (
+            f64::from(self.widget.width()) / 2.0,
+            f64::from(self.widget.height()) / 2.0,
+        );
+        let coords = viewport.widget_coords_to_location(&self.widget, x, y);
+        self.show_context_menu(x, y, Some(coords), Vec::new(), None);
+    }
+
+    /// "Enter coordinates…": the way to a place without pointing at it.
+    pub fn enter_coordinates(&self) {
+        let (counter, apply) = {
+            let hooks = self.hooks.borrow();
+            (hooks.target_count.clone(), hooks.apply.clone())
+        };
+        let show = glib::clone::Downgrade::downgrade(self);
+        coordinates::ask(
+            &self.widget,
+            counter.map_or(0, |count| count()),
+            move |lat, lon| {
+                if let Some(map) = glib::clone::Upgrade::upgrade(&show) {
+                    map.show_location(lat, lon);
+                }
+            },
+            move |lat, lon| {
+                if let Some(apply) = &apply {
+                    apply(lat, lon);
+                }
+            },
+        );
+    }
+
+    /// Flies to the place and opens the menu there.
+    fn show_location(&self, lat: f64, lon: f64) {
+        let (Some(viewport), Some(map)) = (self.widget.viewport(), self.widget.map()) else {
+            return;
+        };
+        self.close_fan();
+        let zoom = viewport.zoom_level().max(15.0);
+        map.go_to_full_with_duration(lat, lon, zoom, VIEW_CHANGE_MS);
+        let weak = glib::clone::Downgrade::downgrade(self);
+        glib::timeout_add_local_once(
+            std::time::Duration::from_millis(u64::from(VIEW_CHANGE_MS) + 100),
+            move || {
+                if let Some(map) = glib::clone::Upgrade::upgrade(&weak) {
+                    map.widget.grab_focus();
+                    map.show_menu_in_the_middle();
+                }
+            },
+        );
     }
 
     /// Takes the photos with GPS from the model, groups them into 10 m cells and
@@ -938,7 +1182,7 @@ impl PhotoMap {
             members.iter().flat_map(|c| c.photos.iter()).collect(),
             preferred.as_ref(),
         );
-        let panel = common_panel(&photos);
+        let panels = panels_of(&photos);
 
         // The thumbnail is the first photo that can be loaded. It arrives in the
         // background (`fill_picture`), the marker is there right away.
@@ -952,8 +1196,9 @@ impl PhotoMap {
             // widget is centered. We want the tip at the far top left: (0, 0).
             marker.set_hotspot(0.0, 0.0);
             let (widget, picture) =
-                group_widget_with_picture(None, photos.len(), MarkerKind::Exact, panel);
+                group_widget_with_picture(None, photos.len(), MarkerKind::Exact, panels);
             fill_picture(&picture, &photos);
+            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(&photos))]);
             self.attach_context_menu(
                 &widget,
                 Some((cell.lat, cell.lon)),
@@ -982,7 +1227,7 @@ impl PhotoMap {
             } else {
                 MarkerKind::Merged
             };
-            let (widget, picture) = group_widget_with_picture(None, photos.len(), kind, panel);
+            let (widget, picture) = group_widget_with_picture(None, photos.len(), kind, panels);
             fill_picture(&picture, &photos);
             if kind == MarkerKind::MergedNeedsZoom {
                 // Mouse pointer as a magnifier.
@@ -1009,6 +1254,7 @@ impl PhotoMap {
             } else {
                 tr("Fan out (double click)")
             };
+            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(&photos))]);
             let group = photos.iter().map(|&photo| photo.clone()).collect();
             self.attach_context_menu(&widget, None, group, Some((label, Rc::clone(&expand))));
             on_double_click(&widget, expand);
@@ -1107,7 +1353,7 @@ impl PhotoMap {
                 None,
                 photos.len(),
                 MarkerKind::Fanned,
-                common_panel(&photos),
+                panels_of(&photos),
             );
             fill_picture(&picture, &photos);
             // Swallow clicks so the map below does not close the fan.
@@ -1116,6 +1362,7 @@ impl PhotoMap {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
             });
             widget.add_controller(swallow);
+            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(&photos))]);
             // The real coordinate of the cell, not the slot in the fan.
             self.attach_context_menu(
                 &widget,
@@ -1288,6 +1535,81 @@ mod tests {
         crate::photo_panel::check_menu_targets();
         crate::photo_viewer::check_viewer();
         crate::folder_tree::check_reveal();
+        keyboard_reaches_map_markers_and_dialogs();
+        panel_color_is_the_visible_color();
+    }
+
+    /// Without a mouse: the map takes the focus and moves with the arrows, `Tab`
+    /// reaches the markers, and the new dialogs open.
+    fn keyboard_reaches_map_markers_and_dialogs() {
+        let map = PhotoMap::new();
+        let window = adw::Window::builder()
+            .default_width(800)
+            .default_height(600)
+            .content(map.widget())
+            .build();
+        window.present();
+        let spin = || {
+            let context = glib::MainContext::default();
+            for _ in 0..150 {
+                context.iteration(false);
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+        };
+        spin();
+
+        let store = gio::ListStore::new::<PhotoObject>();
+        store.append(&photo_at(0, 52.0, 9.0, "a.jpg"));
+        store.append(&photo_at(1, 48.0, 11.0, "b.jpg"));
+        map.show_photos(store.upcast_ref());
+        spin();
+        spin();
+
+        assert!(map.widget.grab_focus());
+        let viewport = map.widget.viewport().unwrap();
+        let before = viewport.longitude();
+        assert_eq!(
+            map.map_key(gdk::Key::Right, gdk::ModifierType::empty()),
+            glib::Propagation::Stop
+        );
+        assert!(viewport.longitude() > before);
+
+        // `Tab` goes from the map through both markers, `Shift+Tab` back.
+        let is_marker = || {
+            map.focused()
+                .is_some_and(|w| w.has_css_class("photo-marker"))
+        };
+        assert_eq!(map.move_to_marker(false), glib::Propagation::Stop);
+        assert!(is_marker());
+        let first = map.focused();
+        assert_eq!(map.move_to_marker(false), glib::Propagation::Stop);
+        assert!(is_marker() && map.focused() != first);
+        // After the last one GTK takes over again.
+        assert_eq!(map.move_to_marker(false), glib::Propagation::Proceed);
+        assert_eq!(map.move_to_marker(true), glib::Propagation::Stop);
+        assert_eq!(map.focused(), first);
+        assert_eq!(map.move_to_marker(true), glib::Propagation::Stop);
+        assert!(map.map_is_focused());
+
+        crate::help::show(&window);
+        crate::coordinates::ask(&window, 1, |_, _| {}, |_, _| {});
+        map.show_menu_in_the_middle();
+        spin();
+        window.destroy();
+
+        // A panel with photos: the cells get their spoken names.
+        let dir = std::env::temp_dir().join(format!("geotagging-a11y-{}", std::process::id()));
+        let settings = crate::settings::Settings::load_from(dir.join("settings.ini"));
+        let panel = crate::photo_panel::photo_panel(0, &settings);
+        panel.store.append(&photo_at(0, 52.0, 9.0, "a.jpg"));
+        let window = adw::Window::builder()
+            .default_width(400)
+            .default_height(400)
+            .content(&panel.widget)
+            .build();
+        window.present();
+        spin();
+        window.destroy();
     }
 
     /// The arrow is only borrowed: afterwards libshumate's hand is back.
@@ -1327,7 +1649,7 @@ mod tests {
     }
 
     /// The panel color must make it all the way to the marker frame: photo -> panel
-    /// -> class on the frame. Mixed groups stay neutral.
+    /// -> class on the frame. Mixed groups carry both.
     fn marker_frames_carry_the_panel_class() {
         let map = PhotoMap::new();
 
@@ -1344,19 +1666,32 @@ mod tests {
         assert_eq!(count_with_class(&layer, "panel-0"), 2); // frame + tip
         assert_eq!(count_with_class(&layer, "panel-1"), 2);
 
-        // One place with photos from BOTH panels: white frame.
+        // One place with photos from BOTH panels: both colors.
         let mixed = gio::ListStore::new::<PhotoObject>();
         mixed.append(&photo_at(0, 52.0, 9.0, "c.jpg"));
         mixed.append(&photo_at(1, 52.0, 9.0, "d.jpg"));
         map.show_photos(mixed.upcast_ref());
         assert_eq!(count_with_class(&layer, "photo-marker-frame"), 1);
-        assert_eq!(count_with_class(&layer, "panel-0"), 0);
-        assert_eq!(count_with_class(&layer, "panel-1"), 0);
+        assert_eq!(count_with_class(&layer, "panel-0"), 2);
+        assert_eq!(count_with_class(&layer, "panel-1"), 2);
     }
 
     /// Not a real test but a preview image of the markers, to check the look without
     /// starting the app:
     /// `PREVIEW_PNG=/tmp/marker.png xvfb-run -a cargo test render_marker_preview -- --ignored`
+    /// The CSS class alone is not enough, the color has to win against the white
+    /// default of the marker CSS. Settings are loaded first, as in the app.
+    fn panel_color_is_the_visible_color() {
+        let settings = crate::settings::Settings::load_from(
+            std::env::temp_dir().join("geotagging-color-test.ini"),
+        );
+        install_marker_css();
+        let tip = gtk::DrawingArea::new();
+        tip.add_css_class("photo-marker-tip");
+        tip.add_css_class("panel-0");
+        assert_eq!(tip.color(), settings.panel_color(0));
+    }
+
     #[test]
     #[ignore = "only creates a preview image"]
     fn render_marker_preview() {
@@ -1379,14 +1714,14 @@ mod tests {
         let settings = crate::settings::Settings::load_from(
             std::env::temp_dir().join("geotagging-preview-settings.ini"),
         );
-        for (count, kind, panel) in [
-            (1, MarkerKind::Exact, None),
-            (12, MarkerKind::Exact, Some(0)),
-            (5, MarkerKind::Merged, Some(1)),
-            (20, MarkerKind::MergedNeedsZoom, None),
+        for (count, kind, panels) in [
+            (1, MarkerKind::Exact, [false, false]),
+            (12, MarkerKind::Exact, [true, false]),
+            (5, MarkerKind::Merged, [true, true]),
+            (20, MarkerKind::MergedNeedsZoom, [false, true]),
         ] {
             row.append(
-                &group_widget_with_picture(Some(texture.upcast_ref()), count, kind, panel).0,
+                &group_widget_with_picture(Some(texture.upcast_ref()), count, kind, panels).0,
             );
         }
         let _keep = settings;
