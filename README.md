@@ -4,10 +4,16 @@ A GNOME application that adds GPS coordinates to photos which have none. The map
 
 Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
 
+## Do you use it?
+
+If you use Geotagging on your own photos, I would love to hear from you: [open an issue](https://github.com/docmcfly/geotagging/issues) with a few words on what you use it for and what is missing. If enough people use it, I will look into publishing it as a Flatpak.
+
 ## Change log
 
 Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
 
+* 1.0.0 :: MTN: First stable release.
+* 1.0.0 :: DOC: Users are invited to report that they use the app.
 * 0.11.0 :: ADD: A row of buttons below the map shows all favorites: a click centers the map on one, photos can be dragged onto it, and it has the favorite's context menu.
 * 0.10.0 :: ADD: Favorite places with an emoji and optional name, created from the context menu of the map; photos can be dragged onto them or get their position from the menu.
 * 0.9.0 :: ADD: Photos can be dragged from a panel onto a marker to give them its position.
