@@ -4,10 +4,26 @@ A GNOME application that adds GPS coordinates to photos which have none. The map
 
 Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
 
+## Do you use it?
+
+If you use Geotagging on your own photos, I would love to hear from you: [open an issue](https://github.com/docmcfly/geotagging/issues) with a few words on what you use it for and what is missing. If enough people use it, I will look into publishing it as a Flatpak.
+
 ## Change log
 
 Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
 
+* 1.0.0 :: MTN: First stable release.
+* 1.0.0 :: DOC: Users are invited to report that they use the app.
+* 0.11.0 :: ADD: A row of buttons below the map shows all favorites: a click centers the map on one, photos can be dragged onto it, and it has the favorite's context menu.
+* 0.10.0 :: ADD: Favorite places with an emoji and optional name, created from the context menu of the map; photos can be dragged onto them or get their position from the menu.
+* 0.9.0 :: ADD: Photos can be dragged from a panel onto a marker to give them its position.
+* 0.8.0 :: ADD: "Enter coordinates…" to apply or look up a typed or pasted position.
+* 0.8.0 :: ADD: Help dialog with all mouse gestures and keys.
+* 0.8.0 :: UPD: The map and its markers can be used with the keyboard, and screen readers get names for markers and photos.
+* 0.8.0 :: UPD: Marker frames are split: the left half shows the left panel's color, the right half the right panel's.
+* 0.8.0 :: UPD: The window with all photos of a group shows the panel of each photo with the same split frame.
+* 0.8.0 :: FIX: Markers on the map show the color of their panel again instead of a white frame.
+* 0.8.0 :: CLN: Examples and test data use the coordinates of the Kröpcke in Hanover.
 * 0.7.0 :: UPD: Writing or removing coordinates keeps the date of the file.
 * 0.7.0 :: MTN: Harmless warnings about photo metadata are hidden unless `G_MESSAGES_DEBUG` is set; own messages go through GLib logging.
 * 0.7.0 :: ADD: The panels remember their folders, which can also be changed in the preferences. Photos can be sorted by name, date taken or whether they have coordinates.
@@ -64,7 +80,7 @@ xvfb-run -a cargo test
 
 ## Configuration
 
-Open the preferences with the main menu or `Ctrl+,` to choose the color of each panel. Photos on the map get a frame in the color of the panel they come from. A group with photos from both panels has a white frame.
+Open the preferences with the main menu or `Ctrl+,` to choose the color of each panel. The left half of a marker frame shows the color of the left panel, the right half that of the right panel, if photos from it are there. A half without photos stays white; the tip of a marker belongs to the left half. The window with all photos of a group frames each photo the same way.
 
 The page "Folders" shows the root folder and the shown folder of each panel and lets you change them. A folder chosen outside the root becomes the root as well.
 
@@ -113,6 +129,24 @@ A double click (or `Enter`) on a photo in a panel centers the map on it and show
 
 Afterwards the selection is cleared, so the next coordinate does not hit the same photos by mistake. Selected photos that already have a position get the new one. The confirmation dialog says how many positions will be replaced.
 
+### Drag and drop
+
+Drag a photo from a panel onto a marker to give it the marker's position; the usual confirmation follows. If the dragged photo is selected, all selected photos come along. Merged markers have no precise position and accept nothing: fan them out first and drop on one of the thumbnails.
+
+### Favorites
+
+"Create favorite…" in the context menu of a place or marker saves the position with an emoji and an optional name. A favorite is a large emoji on the map, or a small one on the corner of the photos there. Photos within 10 m gather around it, and two favorites cannot be closer than that. Give photos its position by dragging them onto it or with "Apply coordinates…"; "Edit favorite…" and "Delete favorite…" are in the same menu. Favorites are stored in the settings file and change no photos.
+
+Below the map there is one button per favorite. A click centers the map on it, photos dropped on it get its position even if it is out of view, and a right click (or `Menu`, `Shift+F10`) opens its menu. The row is hidden while there are no favorites.
+
+### Entering coordinates
+
+"Enter coordinates…" in the main menu (`Ctrl+G`) takes a typed or pasted position, for example `52.3745, 9.7386`, `52,3745 9,7386`, `52°22'28"N 9°44'19"E` or a `geo:` address. "Show on map" flies there and opens the context menu; "Apply to selection" writes it into the selected photos after the usual confirmation.
+
+### Keyboard
+
+`F1` opens the help with all gestures and keys. `Tab` reaches the map and then its markers; `Enter` fans out a group or opens the menu of a marker, and the `Menu` key or `Shift+F10` opens context menus. With the map focused the arrow keys move it and `+` and `-` zoom.
+
 ### Removing coordinates
 
 Right click a photo in a panel, or a marker with a tip, and choose "⚠ Remove coordinates…". In a panel this applies only to the photo you clicked. In the panel the menu also offers "Show on map" and opens from the keyboard with the `Menu` key or `Shift+F10`.
@@ -124,5 +158,7 @@ If a marker stands for several photos, the context menu also offers "Show group 
 Warnings and errors appear in the terminal, or in the system journal if the application was started from the desktop (`journalctl --user _COMM=geotagging`). `G_MESSAGES_DEBUG=all` also shows the detailed messages about photo metadata.
 
 ## Known issues
+
+* A screen reader cannot perceive the map tiles themselves. Whether the names of markers and photos are read well has not been checked with a screen reader yet.
 
 * The compass directions in coordinates (N, S, E, W) are not translated.

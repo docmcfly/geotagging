@@ -5,10 +5,13 @@
 #![allow(dead_code)]
 
 mod apply_dialog;
+mod coordinates;
+mod favorites;
 mod folder_tree;
 mod gps_writer;
 mod group_dialog;
 mod grouping;
+mod help;
 mod i18n;
 mod locate;
 mod map_view;
@@ -179,22 +182,19 @@ fn build_ui(app: &adw::Application) {
 
     // "Apply coordinates…": first show the confirmation dialog, on "Apply" write
     // into the files.
-    map.connect_apply_coordinates(clone!(
-        #[weak]
-        map,
-        #[strong]
-        after_change,
-        #[strong(rename_to = west_selection)]
-        west.selection,
-        #[strong(rename_to = east_selection)]
-        east.selection,
-        move |lat, lon| {
-            let mut targets = photo_panel::selected(&west_selection);
-            targets.extend(photo_panel::selected(&east_selection));
+    // Asks for confirmation, then writes the position into the photos.
+    let request_apply: Rc<dyn Fn(Vec<photo_object::PhotoObject>, f64, f64)> = {
+        let parent = ObjectExt::downgrade(map.widget());
+        let after_change = Rc::clone(&after_change);
+        let west_selection = west.selection.clone();
+        let east_selection = east.selection.clone();
+        Rc::new(move |targets, lat, lon| {
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
             if targets.is_empty() {
                 return;
             }
-            let parent = map.widget().clone();
             let on_confirm = clone!(
                 #[strong]
                 after_change,
@@ -214,8 +214,23 @@ fn build_ui(app: &adw::Application) {
                 }
             );
             apply_dialog::confirm(&parent, targets, lat, lon, on_confirm);
+        })
+    };
+    // From the context menu: the selected photos. By drag and drop: the dragged ones.
+    map.connect_apply_coordinates(clone!(
+        #[strong]
+        request_apply,
+        #[strong(rename_to = west_selection)]
+        west.selection,
+        #[strong(rename_to = east_selection)]
+        east.selection,
+        move |lat, lon| {
+            let mut targets = photo_panel::selected(&west_selection);
+            targets.extend(photo_panel::selected(&east_selection));
+            request_apply(targets, lat, lon);
         }
     ));
+    map.connect_drop_photos(move |photos, lat, lon| request_apply(photos, lat, lon));
 
     // "Remove coordinates…", from a panel or from a marker: the same way.
     let request_removal: Rc<dyn Fn(Vec<photo_object::PhotoObject>)> = {
@@ -238,12 +253,22 @@ fn build_ui(app: &adw::Application) {
     }
     map.connect_remove_coordinates(move |targets| request_removal(targets));
 
+    // Favorites: the dialogs change the settings, then the map is told.
+    map.connect_favorite_requests(clone!(
+        #[weak]
+        map,
+        #[strong]
+        settings,
+        move |request| handle_favorite(&map, &settings, request)
+    ));
+    map.set_favorites(settings.favorites());
+
     // There is no BorderLayout. Instead we nest two split views: inner (map + right
     // panel), outer (+ left panel).
     let east_split = adw::OverlaySplitView::builder()
         .sidebar_position(gtk::PackType::End) // sidebar on the right instead of the left
         .sidebar(&east.widget)
-        .content(map.widget())
+        .content(map.view())
         .min_sidebar_width(320.0)
         .max_sidebar_width(480.0)
         .build();
@@ -259,7 +284,12 @@ fn build_ui(app: &adw::Application) {
     let header = adw::HeaderBar::new();
     // Main menu on the right of the header bar.
     let menu = gio::Menu::new();
+    menu.append(
+        Some(&i18n::tr("Enter coordinates…")),
+        Some("app.enter-coordinates"),
+    );
     menu.append(Some(&i18n::tr("Preferences")), Some("app.preferences"));
+    menu.append(Some(&i18n::tr("Help")), Some("app.help"));
     let menu_button = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
         .menu_model(&menu)
@@ -296,6 +326,24 @@ fn build_ui(app: &adw::Application) {
     app.add_action(&preferences);
     app.set_accels_for_action("app.preferences", &["<Control>comma"]);
 
+    let enter = gio::SimpleAction::new("enter-coordinates", None);
+    enter.connect_activate(clone!(
+        #[weak]
+        map,
+        move |_, _| map.enter_coordinates()
+    ));
+    app.add_action(&enter);
+    app.set_accels_for_action("app.enter-coordinates", &["<Control>g"]);
+
+    let help = gio::SimpleAction::new("help", None);
+    help.connect_activate(clone!(
+        #[weak]
+        window,
+        move |_, _| help::show(&window)
+    ));
+    app.add_action(&help);
+    app.set_accels_for_action("app.help", &["F1", "<Control>question"]);
+
     // The photo viewer is a window of its own: it goes when the main window goes.
     window.connect_close_request(|_| {
         photo_viewer::close();
@@ -319,6 +367,59 @@ fn build_ui(app: &adw::Application) {
             }
         }
     ));
+}
+
+/// Create, change or delete a favorite, as chosen in the context menu of the map.
+fn handle_favorite(
+    map: &map_view::PhotoMap,
+    settings: &Rc<settings::Settings>,
+    request: map_view::FavoriteRequest,
+) {
+    use map_view::FavoriteRequest;
+
+    let parent = map.widget();
+    // Each dialog gets its own copies of these two for its "done" closure.
+    let update = {
+        let map = glib::clone::Downgrade::downgrade(map);
+        let settings = Rc::clone(settings);
+        move || {
+            if let Some(map) = glib::clone::Upgrade::upgrade(&map) {
+                map.set_favorites(settings.favorites());
+            }
+        }
+    };
+    let settings = Rc::clone(settings);
+    match request {
+        FavoriteRequest::Create(lat, lon) => {
+            favorites::edit(parent, None, move |emoji, name| {
+                settings.add_favorite(favorites::Favorite {
+                    emoji,
+                    name,
+                    lat,
+                    lon,
+                });
+                update();
+            });
+        }
+        FavoriteRequest::Edit(index) => {
+            let Some(current) = settings.favorites().get(index).cloned() else {
+                return;
+            };
+            favorites::edit(parent, Some(&current), move |emoji, name| {
+                settings.rename_favorite(index, emoji, name);
+                update();
+            });
+        }
+        FavoriteRequest::Delete(index) => {
+            let Some(current) = settings.favorites().get(index).cloned() else {
+                return;
+            };
+            favorites::confirm_delete(parent, &current, move || {
+                settings.remove_favorite(index);
+                update();
+            });
+        }
+    }
 }
 
 /// Writes the coordinate into all photos. On success the `PhotoObject` remembers

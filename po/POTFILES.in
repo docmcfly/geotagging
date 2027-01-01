@@ -6,3 +6,6 @@ src/map_view.rs
 src/photo_panel.rs
 src/preferences.rs
 src/photo_viewer.rs
+src/coordinates.rs
+src/help.rs
+src/favorites.rs

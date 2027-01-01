@@ -27,7 +27,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, settings: &Rc<Settings>, openers: &[
     let colors = adw::PreferencesGroup::builder()
         .title(tr("Panel colors"))
         .description(tr(
-            "Photos on the map get a frame in the color of the panel they come from.",
+            "The left half of a marker frame shows the color of the left panel, the right half that of the right panel, if photos from it are there.",
         ))
         .build();
     for (panel, title) in [tr("Left panel"), tr("Right panel")].into_iter().enumerate() {

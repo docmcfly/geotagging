@@ -371,7 +371,7 @@ fn cell_of(lat: f64, lon: f64, radius_m: f64) -> (i64, i64) {
 mod tests {
     use super::*; // everything from the module above, private items too
 
-    const BASE: (f64, f64) = (52.3948, 9.6346); // Hanover
+    const BASE: (f64, f64) = (52.3745, 9.7386); // Hanover, Kröpcke
 
     /// Moves a point by meters to the north and east.
     fn offset(p: (f64, f64), north_m: f64, east_m: f64) -> (f64, f64) {
@@ -550,7 +550,7 @@ mod tests {
 
     #[test]
     fn mercator_inverse_roundtrip() {
-        for &(lat, lon, zoom) in &[(52.39, 9.63, 5.0), (-33.9, 151.2, 12.5), (0.0, 0.0, 0.0)] {
+        for &(lat, lon, zoom) in &[(52.37, 9.74, 5.0), (-33.9, 151.2, 12.5), (0.0, 0.0, 0.0)] {
             let (x, y) = web_mercator_px(lat, lon, zoom);
             let (lat2, lon2) = web_mercator_inverse(x, y, zoom);
             assert!((lat - lat2).abs() < 1e-9 && (lon - lon2).abs() < 1e-9);
@@ -614,7 +614,7 @@ mod tests {
     #[test]
     fn fit_view_of_a_single_point_uses_max_zoom_and_keeps_the_marker_centered() {
         let spec = spec();
-        let point = (52.3948, 9.6346);
+        let point = (52.3745, 9.7386);
         let view = fit_view(&[point], &spec).unwrap();
         assert_eq!(view.zoom, spec.max_zoom);
 

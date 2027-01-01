@@ -121,6 +121,71 @@ impl MenuContext {
             .collect()
     }
 
+    /// Which photos does dragging the photo at `position` take along? The whole
+    /// selection if it is part of it, else only that one (as in file managers).
+    fn dragged(&self, position: u32) -> Vec<PhotoObject> {
+        if self.selection.is_selected(position) {
+            return selected(&self.selection);
+        }
+        self.selection
+            .item(position)
+            .and_downcast::<PhotoObject>()
+            .into_iter()
+            .collect()
+    }
+
+    /// Photos can be dragged from a cell onto a marker of the map.
+    fn attach_drag(&self, cell: &gtk::Box, item: &gtk::ListItem) {
+        let source = gtk::DragSource::builder()
+            .actions(gdk::DragAction::COPY)
+            .build();
+        let context = self.clone();
+        // What is dragged, remembered for the icon.
+        let count = Rc::new(Cell::new(0));
+        source.connect_prepare(clone!(
+            #[weak]
+            item,
+            #[strong]
+            count,
+            #[upgrade_or]
+            None,
+            move |_, _, _| {
+                let photos = context.dragged(item.position());
+                count.set(photos.len());
+                let list = photo_viewer::list_of(&photos);
+                // A value of a Rust type: only this app can receive it.
+                (!photos.is_empty())
+                    .then(|| gdk::ContentProvider::for_value(&list.to_value()))
+            }
+        ));
+        source.connect_drag_begin(clone!(
+            #[weak]
+            item,
+            move |_, drag| {
+                let Some((picture, _, _)) = cell_widgets(&item) else {
+                    return;
+                };
+                // Under the pointer: a small thumbnail and, for several, the number.
+                let icon = gtk::Box::builder()
+                    .orientation(gtk::Orientation::Vertical)
+                    .build();
+                let image = picture.paintable().map_or_else(
+                    || gtk::Image::from_icon_name("image-x-generic-symbolic"),
+                    |paintable| gtk::Image::from_paintable(Some(&paintable)),
+                );
+                image.set_pixel_size(64);
+                icon.append(&image);
+                if count.get() > 1 {
+                    icon.append(&gtk::Label::new(Some(&count.get().to_string())));
+                }
+                if let Ok(window) = gtk::DragIcon::for_drag(drag).downcast::<gtk::DragIcon>() {
+                    window.set_child(Some(&icon));
+                }
+            }
+        ));
+        cell.add_controller(source);
+    }
+
     /// Context menu at (x, y) of `host`. `clicked` is the photo under the pointer,
     /// `targets` are the photos "Remove coordinates…" acts on.
     fn show(
@@ -897,7 +962,15 @@ fn thumbnail_factory(
                 .build();
         }
 
+        // What a screen reader says: the name, and whether there are coordinates. The
+        // symbol shows and hides with `has-gps`, so it tells when to update.
+        badge.connect_visible_notify(clone!(
+            #[weak]
+            item,
+            move |badge| name_item(&item, badge.is_visible())
+        ));
         context.attach(&cell, item);
+        context.attach_drag(&cell, item);
         item.set_child(Some(&cell));
 
         // The symbol is bound directly to the `has-gps` property of the displayed photo.
@@ -922,6 +995,7 @@ fn thumbnail_factory(
 
         let photo = photo_object.photo();
         label.set_text(&photo.file_name());
+        name_item(item, photo.gps.is_some());
 
         // Until the thumbnail is there the cell stays empty (it may still carry the
         // picture of an earlier photo).
@@ -955,6 +1029,20 @@ fn thumbnail_factory(
     });
 
     factory
+}
+
+/// Sets what a screen reader says for a cell of the grid.
+fn name_item(item: &gtk::ListItem, has_gps: bool) {
+    let Some(photo) = item.item().and_downcast::<PhotoObject>() else {
+        return;
+    };
+    let name = photo.photo().file_name();
+    let position = if has_gps {
+        tr("Has GPS data")
+    } else {
+        tr("no coordinates")
+    };
+    item.set_accessible_label(&format!("{name}, {position}"));
 }
 
 /// Fetches picture, label and GPS symbol from the cell built in `setup`.
@@ -1018,12 +1106,19 @@ pub fn check_menu_targets() {
             .collect::<Vec<_>>()
     };
 
+    // Dragging an unselected photo takes only that one and selects nothing.
+    assert_eq!(names(context.dragged(1)), ["b.jpg"]);
+    assert!(selected(&context.selection).is_empty());
+
     // Nothing selected: the clicked photo becomes the selection, with Ctrl too.
     assert_eq!(names(context.targets(1, true)), ["b.jpg"]);
     // A plain right click inside a selection: only that photo, the selection stays.
     context.selection.select_item(2, false);
     assert_eq!(names(context.targets(2, false)), ["c.jpg"]);
     assert_eq!(names(selected(&context.selection)), ["b.jpg", "c.jpg"]);
+    // Dragging a selected photo takes the whole selection along.
+    assert_eq!(names(context.dragged(2)), ["b.jpg", "c.jpg"]);
+    assert_eq!(names(context.dragged(0)), ["a.jpg"]);
     // With Ctrl: the whole selection, inside it and outside.
     assert_eq!(names(context.targets(2, true)), ["b.jpg", "c.jpg"]);
     assert_eq!(names(context.targets(3, true)), ["b.jpg", "c.jpg"]);

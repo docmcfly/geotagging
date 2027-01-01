@@ -7,7 +7,7 @@
 use adw::prelude::*;
 use gtk::glib;
 
-use crate::i18n::tr_f;
+use crate::i18n::{tr, tr_f};
 use crate::photo_object::PhotoObject;
 use crate::photo_viewer;
 use crate::thumbnails;
@@ -30,6 +30,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
         .build();
 
     for photo in photos {
+        let panel = photo.panel();
         let photo = photo.photo();
         // Picture (the thumbnail arrives in the background) above the file name.
         let picture = gtk::Picture::builder()
@@ -52,7 +53,17 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
             .maximum_size(CELL_PX)
             .tightening_threshold(CELL_PX)
             .child(&clamp_width)
+            .css_classes(["photo-frame-inner"])
             .build();
+
+        // The same split frame as on the map: left half = left panel, right half =
+        // right panel. The screen reader gets it in words.
+        let frame = gtk::Box::builder().halign(gtk::Align::Center).build();
+        frame.add_css_class("photo-marker-frame");
+        frame.add_css_class(&format!("panel-{panel}"));
+        frame.append(&clamp_height);
+        let side = if panel == 0 { tr("left panel") } else { tr("right panel") };
+        picture.set_alternative_text(Some(&format!("{}, {side}", photo.file_name())));
 
         let weak = ObjectExt::downgrade(&picture);
         thumbnails::request(&photo.path, move |texture| {
@@ -70,7 +81,7 @@ pub fn show(parent: &impl IsA<gtk::Widget>, photos: &[PhotoObject]) {
             .orientation(gtk::Orientation::Vertical)
             .spacing(4)
             .build();
-        cell.append(&clamp_height);
+        cell.append(&frame);
         cell.append(&name);
         grid.append(&cell);
     }

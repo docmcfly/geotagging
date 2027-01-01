@@ -14,11 +14,12 @@ use crate::i18n::{ntr_f, tr, tr_f};
 use crate::photo_object::PhotoObject;
 use crate::photo_panel::remove_label;
 use crate::photo_viewer;
-use crate::{group_dialog, grouping, locate, thumbnails};
+use crate::favorites::{self, Favorite};
+use crate::{coordinates, group_dialog, grouping, locate, thumbnails};
 
 /// Photos within this distance count as "at the same place". This absorbs the
 /// usual GPS inaccuracy. Independent of the zoom.
-const GROUP_RADIUS_M: f64 = 10.0;
+pub const GROUP_RADIUS_M: f64 = 10.0;
 
 /// Edge length of the thumbnail in a marker (pixels).
 const MARKER_PX: i32 = 60;
@@ -46,6 +47,12 @@ const MERGE_RADIUS_PX: f64 = MARKER_PX as f64 * MERGE_FACTOR;
 /// Duration of the map flight when fitting and for the start view (milliseconds).
 const VIEW_CHANGE_MS: u32 = 1000;
 
+/// How far the arrow keys move the map (pixels).
+const PAN_STEP: f64 = 80.0;
+
+/// Duration of a zoom step from the keyboard (milliseconds).
+const KEY_ZOOM_MS: u32 = 200;
+
 /// Free margin around the markers when the map is fitted to all photos.
 const FIT_MARGIN_PX: f64 = 24.0;
 
@@ -64,6 +71,20 @@ const FAN_LIMIT_FROM_M_PER_PX: f64 = 10.0;
 /// Look of the markers. GTK widgets are styled with CSS, much like a web page.
 /// The class names are our own.
 const MARKER_CSS: &str = "
+.photo-map:focus-visible {
+    outline: 3px solid #3584e4;
+    outline-offset: -3px;
+}
+.favorite-button:drop(active),
+.photo-marker:drop(active) {
+    outline: 4px solid #33d17a;
+    outline-offset: 2px;
+    box-shadow: none;
+}
+.photo-marker:focus-visible {
+    outline: 3px solid #3584e4;
+    outline-offset: 2px;
+}
 .photo-marker-frame {
     background: white;
     padding: 3px;
@@ -72,11 +93,25 @@ const MARKER_CSS: &str = "
 .photo-marker-tip {
     color: white;
 }
+/* Group window: keeps the frame colors from showing through beside the picture. */
+.photo-frame-inner {
+    background: @dialog_bg_color;
+}
 .photo-marker-merged {
     background: #c0bfbc;
     box-shadow: 3px 3px 0 0 white,
                 3px 3px 0 1px rgba(0, 0, 0, 0.45),
                 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+/* Favorites: large in place of a picture, small in the corner of one. */
+.photo-marker-emoji-big {
+    font-size: 40px;
+}
+.photo-marker-emoji {
+    font-size: 16px;
+    background: white;
+    border-radius: 50%;
+    padding: 1px 3px;
 }
 .photo-marker-pin {
     background: #e01b24;
@@ -151,7 +186,7 @@ enum MarkerKind {
 ///   ↑ tip = coordinate
 /// ```
 fn group_widget(texture: Option<&gdk::Texture>, count: usize, kind: MarkerKind) -> gtk::Box {
-    group_widget_with_picture(texture, count, kind, None).0
+    group_widget_with_picture(texture, count, kind, [false; 2]).0
 }
 
 /// Loads the thumbnail in the background and puts it into `picture` once it is
@@ -169,13 +204,13 @@ fn fill_picture(picture: &gtk::Picture, photos: &[&PhotoObject]) {
 }
 
 /// Like `group_widget`, but also returns the picture so the thumbnail can be
-/// delivered later. `panel` is the panel the photo comes from: it determines the
-/// frame color (from the settings).
+/// delivered later. `panels` says which panels the photos come from: it determines
+/// the frame colors (from the settings).
 fn group_widget_with_picture(
     texture: Option<&gdk::Texture>,
     count: usize,
     kind: MarkerKind,
-    panel: Option<usize>,
+    panels: [bool; 2],
 ) -> (gtk::Box, gtk::Picture) {
     let picture = gtk::Picture::builder()
         .content_fit(gtk::ContentFit::Cover)
@@ -228,9 +263,7 @@ fn group_widget_with_picture(
     // The frame is a Box because GtkBox honors the padding from the CSS.
     let frame = gtk::Box::builder().build();
     frame.add_css_class("photo-marker-frame");
-    if let Some(panel) = panel {
-        frame.add_css_class(&format!("panel-{panel}"));
-    }
+    add_panel_classes(&frame, panels);
     let is_merged = matches!(kind, MarkerKind::Merged | MarkerKind::MergedNeedsZoom);
     if is_merged {
         frame.add_css_class("photo-marker-merged");
@@ -240,9 +273,10 @@ fn group_widget_with_picture(
     // Side by side: the tip on the left (exact markers only), the frame on the right.
     let widget = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
+        .accessible_role(gtk::AccessibleRole::Button)
         .build();
     if kind == MarkerKind::Exact {
-        widget.append(&tip_widget(panel));
+        widget.append(&tip_widget(panels));
     } else if is_merged {
         // Invisible placeholder as wide as the tip. So the frame of a fuzzy marker sits
         // relative to the coordinate exactly where that of an exact one would. Without
@@ -254,9 +288,18 @@ fn group_widget_with_picture(
     (widget, picture)
 }
 
+/// `panel-N` for every panel the marker has photos from (see `colors_css`).
+fn add_panel_classes(widget: &impl IsA<gtk::Widget>, panels: [bool; 2]) {
+    for (panel, present) in panels.into_iter().enumerate() {
+        if present {
+            widget.add_css_class(&format!("panel-{panel}"));
+        }
+    }
+}
+
 /// The tip: a triangle that extends the upper edge of the frame to the left. Its
 /// apex is at the far top left. Drawn with Cairo (2D graphics library).
-fn tip_widget(panel: Option<usize>) -> gtk::DrawingArea {
+fn tip_widget(panels: [bool; 2]) -> gtk::DrawingArea {
     let tip = gtk::DrawingArea::builder()
         .content_width(TIP_PX)
         .content_height(TIP_PX)
@@ -265,9 +308,7 @@ fn tip_widget(panel: Option<usize>) -> gtk::DrawingArea {
     // The color of the tip comes from the CSS (`color`), so it changes together with
     // the frame when the user changes the panel color.
     tip.add_css_class("photo-marker-tip");
-    if let Some(panel) = panel {
-        tip.add_css_class(&format!("panel-{panel}"));
-    }
+    add_panel_classes(&tip, panels);
     tip.set_draw_func(|area, cr, width, height| {
         let color = area.color();
         let (w, h) = (f64::from(width), f64::from(height));
@@ -319,14 +360,10 @@ fn preferred_first<'a>(
     photos
 }
 
-/// The frame color of a marker: that of the panel ALL its photos come from. If
-/// they come from both, the frame stays neutral (white).
-fn common_panel(photos: &[&PhotoObject]) -> Option<usize> {
-    let first = photos.first()?.panel();
-    photos
-        .iter()
-        .all(|photo| photo.panel() == first)
-        .then_some(first)
+/// Which panels the photos of a marker come from: `[left, right]`. The left half
+/// of the frame stands for the left panel, the right half for the right one.
+fn panels_of(photos: &[&PhotoObject]) -> [bool; 2] {
+    std::array::from_fn(|panel| photos.iter().any(|photo| photo.panel() == panel))
 }
 
 /// One mouse pointer per widget of `PhotoMap::cursor_widgets`.
@@ -351,10 +388,71 @@ fn on_double_click(widget: &gtk::Box, action: Rc<dyn Fn()>) {
     widget.add_controller(gesture);
 }
 
-/// All photos of a 10 m cell with their mean position.
+/// The key for a context menu, or `Shift+F10`.
+fn is_menu_key(key: gdk::Key, state: gdk::ModifierType) -> bool {
+    key == gdk::Key::Menu || (key == gdk::Key::F10 && state.contains(gdk::ModifierType::SHIFT_MASK))
+}
+
+/// Tooltip of a marker: the favorites by name, below them the photos.
+fn marker_title(favorites: &[&Favorite], photos: &[&PhotoObject]) -> String {
+    let mut lines: Vec<String> = favorites.iter().map(|f| f.title()).collect();
+    if !photos.is_empty() {
+        lines.push(tooltip(photos));
+    }
+    lines.join("\n")
+}
+
+/// Puts the emoji of the first favorite on a marker: large if there is no photo,
+/// else small in the free corner. "…" stands for further favorites.
+fn add_favorite_emoji(picture: &gtk::Picture, favorites: &[&Favorite], large: bool) {
+    let (Some(first), Some(overlay)) = (
+        favorites.first(),
+        picture
+            .ancestor(gtk::Overlay::static_type())
+            .and_downcast::<gtk::Overlay>(),
+    ) else {
+        return;
+    };
+    let more = if favorites.len() > 1 { "…" } else { "" };
+    let label = gtk::Label::new(Some(&format!("{}{more}", first.emoji)));
+    if large {
+        label.add_css_class("photo-marker-emoji-big");
+    } else {
+        label.set_halign(gtk::Align::End);
+        label.set_valign(gtk::Align::Start);
+        label.add_css_class("photo-marker-emoji");
+    }
+    overlay.add_overlay(&label);
+}
+
+/// What a screen reader says for a marker. The panel is only visible as a color.
+fn spoken_name(favorites: &[&Favorite], photos: &[&PhotoObject]) -> String {
+    let favorites: Vec<String> = favorites
+        .iter()
+        .map(|f| tr_f("Favorite {name}", &[("name", &f.title())]))
+        .collect();
+    if photos.is_empty() {
+        return favorites.join(", ");
+    }
+    let panel = match panels_of(photos) {
+        [true, false] => tr("left panel"),
+        [false, true] => tr("right panel"),
+        _ => tr("both panels"),
+    };
+    let photos = format!("{}, {panel}", tooltip(photos));
+    favorites
+        .into_iter()
+        .chain([photos])
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// All photos of a 10 m cell with their mean position. A favorite leads its cell:
+/// then the position is that of the favorite, and there may be no photos at all.
 struct CellGroup {
     lat: f64,
     lon: f64,
+    favorite: Option<Favorite>,
     photos: Vec<PhotoObject>,
 }
 
@@ -362,6 +460,9 @@ struct CellGroup {
 /// grouping the photos again.
 #[derive(Default)]
 struct State {
+    favorites: Rc<Vec<Favorite>>,
+    /// The photos with a position, and that position.
+    photos: Rc<Vec<(PhotoObject, (f64, f64))>>,
     /// `Rc`: borrowed briefly when zooming without locking the `RefCell` (the call
     /// copies the counter, not the list).
     cells: Rc<Vec<CellGroup>>,
@@ -383,8 +484,21 @@ struct Hooks {
     target_count: Option<Rc<dyn Fn() -> usize>>,
     /// The user wants to apply the coordinate (latitude, longitude) to the targets.
     apply: Option<Rc<dyn Fn(f64, f64)>>,
+    /// Photos were dragged onto a marker: give them its position.
+    drop: Option<Rc<dyn Fn(Vec<PhotoObject>, f64, f64)>>,
     /// The user wants to remove the position of these photos.
     remove: Option<Rc<dyn Fn(Vec<PhotoObject>)>>,
+    /// What the user wants to do with favorites.
+    favorite: Option<Rc<dyn Fn(FavoriteRequest)>>,
+}
+
+/// From the context menu: create a favorite at a position, or change or delete
+/// the one with this index.
+#[derive(Clone, Copy, Debug)]
+pub enum FavoriteRequest {
+    Create(f64, f64),
+    Edit(usize),
+    Delete(usize),
 }
 
 /// The map in the middle. Holds the widget, the layer with the markers and the
@@ -395,6 +509,9 @@ struct Hooks {
 #[derive(Clone)]
 pub struct PhotoMap {
     widget: shumate::SimpleMap,
+    /// The map and below it the buttons of the favorites.
+    view: gtk::Box,
+    bar: gtk::Box,
     layer: shumate::MarkerLayer,
     state: Rc<RefCell<State>>,
     /// The lines of the fan, one layer per line (a `PathLayer` draws only a single
@@ -408,6 +525,8 @@ pub struct PhotoMap {
 /// widgets, so there is no cycle.
 pub struct PhotoMapWeak {
     widget: glib::WeakRef<shumate::SimpleMap>,
+    view: glib::WeakRef<gtk::Box>,
+    bar: glib::WeakRef<gtk::Box>,
     layer: glib::WeakRef<shumate::MarkerLayer>,
     state: Rc<RefCell<State>>,
     lines: Rc<RefCell<Vec<shumate::PathLayer>>>,
@@ -424,6 +543,8 @@ impl glib::clone::Downgrade for PhotoMap {
         // method of this name. The full call says which one is meant.
         PhotoMapWeak {
             widget: ObjectExt::downgrade(&self.widget),
+            view: ObjectExt::downgrade(&self.view),
+            bar: ObjectExt::downgrade(&self.bar),
             layer: ObjectExt::downgrade(&self.layer),
             state: Rc::clone(&self.state),
             lines: Rc::clone(&self.lines),
@@ -440,6 +561,8 @@ impl glib::clone::Upgrade for PhotoMapWeak {
     fn upgrade(&self) -> Option<PhotoMap> {
         Some(PhotoMap {
             widget: self.widget.upgrade()?,
+            view: self.view.upgrade()?,
+            bar: self.bar.upgrade()?,
             layer: self.layer.upgrade()?,
             state: Rc::clone(&self.state),
             lines: Rc::clone(&self.lines),
@@ -467,8 +590,30 @@ impl PhotoMap {
         let layer = shumate::MarkerLayer::new(&viewport);
         widget.add_overlay_layer(&layer);
 
+        // A row of buttons which scrolls sideways; hidden while there is none.
+        let bar = gtk::Box::builder()
+            .spacing(6)
+            .margin_top(6)
+            .margin_bottom(6)
+            .margin_start(6)
+            .margin_end(6)
+            .build();
+        let scroller = gtk::ScrolledWindow::builder()
+            .child(&bar)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .visible(false)
+            .build();
+        let view = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .build();
+        widget.set_vexpand(true);
+        view.append(&widget);
+        view.append(&scroller);
+
         let map = Self {
             widget,
+            view,
+            bar,
             layer,
             state: Rc::default(),
             lines: Rc::default(),
@@ -490,7 +635,10 @@ impl PhotoMap {
         click.connect_released(clone!(
             #[weak]
             map,
-            move |_, _, _, _| map.close_fan()
+            move |_, _, _, _| {
+                map.widget.grab_focus();
+                map.close_fan();
+            }
         ));
         map.widget.add_controller(click);
 
@@ -535,20 +683,126 @@ impl PhotoMap {
             map,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_, key, _, _| {
+            move |_, key, _, state| {
                 if key == gtk::gdk::Key::Escape {
                     map.close_fan();
+                }
+                if matches!(key, gdk::Key::Tab | gdk::Key::ISO_Left_Tab) {
+                    return map.move_to_marker(key == gdk::Key::ISO_Left_Tab);
+                }
+                // Only if the map itself has the focus, not one of its markers.
+                if map.map_is_focused() {
+                    return map.map_key(key, state);
                 }
                 glib::Propagation::Proceed
             }
         ));
         map.widget.add_controller(keys);
+        map.widget.set_focusable(true);
+        map.widget.add_css_class("photo-map");
+        map.widget
+            .upcast_ref::<gtk::Widget>()
+            .update_property(&[gtk::accessible::Property::Label(&tr("Map"))]);
 
         map
     }
 
     pub fn widget(&self) -> &shumate::SimpleMap {
         &self.widget
+    }
+
+    /// The map together with the favorite buttons, for the window layout.
+    pub fn view(&self) -> &gtk::Box {
+        &self.view
+    }
+
+    /// One button per favorite below the map.
+    fn fill_bar(&self) {
+        while let Some(button) = self.bar.first_child() {
+            self.bar.remove(&button);
+        }
+        let favorites = Rc::clone(&self.state.borrow().favorites);
+        for favorite in favorites.iter() {
+            self.bar.append(&self.favorite_button(favorite));
+        }
+        if let Some(scroller) = self.bar.ancestor(gtk::ScrolledWindow::static_type()) {
+            scroller.set_visible(!favorites.is_empty());
+        }
+    }
+
+    /// A click shows the place, photos can be dropped on it, and it has the context
+    /// menu of the favorite on the map.
+    fn favorite_button(&self, favorite: &Favorite) -> gtk::Button {
+        let position = (favorite.lat, favorite.lon);
+        let button = gtk::Button::builder()
+            .label(favorite.title())
+            .tooltip_text(tr("Show on map"))
+            .css_classes(["favorite-button"])
+            .build();
+        button.update_property(&[gtk::accessible::Property::Label(&tr_f(
+            "Favorite {name}",
+            &[("name", &favorite.title())],
+        ))]);
+
+        let weak = glib::clone::Downgrade::downgrade(self);
+        button.connect_clicked(move |_| {
+            if let Some(map) = glib::clone::Upgrade::upgrade(&weak) {
+                map.center_on_place(position);
+            }
+        });
+        self.attach_drop_target(&button, position);
+
+        // The menu opens at the click or, from the keyboard, above the button.
+        let weak = glib::clone::Downgrade::downgrade(self);
+        let open_menu: Rc<dyn Fn(&gtk::Widget, f32, f32)> = Rc::new(move |button, x, y| {
+            let Some(map) = glib::clone::Upgrade::upgrade(&weak) else {
+                return;
+            };
+            if let Some(point) =
+                button.compute_point(&map.widget, &gtk::graphene::Point::new(x, y))
+            {
+                map.show_context_menu(
+                    f64::from(point.x()),
+                    f64::from(point.y()),
+                    Some(position),
+                    Vec::new(),
+                    None,
+                );
+            }
+        });
+        let gesture = gtk::GestureClick::builder().button(3).build();
+        gesture.connect_pressed(|gesture, _, _, _| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+        });
+        let open = Rc::clone(&open_menu);
+        gesture.connect_released(move |gesture, _, x, y| {
+            if let Some(button) = gesture.widget() {
+                open(&button, x as f32, y as f32);
+            }
+        });
+        button.add_controller(gesture);
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(move |keys, key, _, state| {
+            if !is_menu_key(key, state) {
+                return glib::Propagation::Proceed;
+            }
+            if let Some(button) = keys.widget() {
+                open_menu(&button, button.width() as f32 / 2.0, 0.0);
+            }
+            glib::Propagation::Stop
+        });
+        button.add_controller(keys);
+        button
+    }
+
+    /// Flies to a favorite, close enough to recognize the place.
+    fn center_on_place(&self, (lat, lon): (f64, f64)) {
+        let (Some(viewport), Some(map)) = (self.widget.viewport(), self.widget.map()) else {
+            return;
+        };
+        self.close_fan();
+        let zoom = viewport.zoom_level().max(15.0);
+        map.go_to_full_with_duration(lat, lon, zoom, VIEW_CHANGE_MS);
     }
 
     /// The widgets that may set a mouse pointer of their own over the map.
@@ -582,7 +836,7 @@ impl PhotoMap {
 
     /// Are there photos with a position on the map?
     pub fn has_photos(&self) -> bool {
-        !self.state.borrow().cells.is_empty()
+        !self.state.borrow().photos.is_empty()
     }
 
     /// Start view while there are no photos yet: centered on `(lat, lon)`, zoomed so
@@ -636,6 +890,50 @@ impl PhotoMap {
         self.hooks.borrow_mut().apply = Some(Rc::new(callback));
     }
 
+    /// Called when photos are dropped on a marker with a precise position, with
+    /// the photos and that position.
+    pub fn connect_drop_photos(&self, callback: impl Fn(Vec<PhotoObject>, f64, f64) + 'static) {
+        self.hooks.borrow_mut().drop = Some(Rc::new(callback));
+    }
+
+    /// A marker accepts photos dragged from a panel.
+    fn attach_drop_target(&self, widget: &impl IsA<gtk::Widget>, (lat, lon): (f64, f64)) {
+        let target = gtk::DropTarget::new(gio::ListStore::static_type(), gdk::DragAction::COPY);
+        let map = glib::clone::Downgrade::downgrade(self);
+        target.connect_drop(move |_, value, _, _| {
+            let (Some(map), Ok(list)) = (
+                glib::clone::Upgrade::upgrade(&map),
+                value.get::<gio::ListStore>(),
+            ) else {
+                return false;
+            };
+            let photos: Vec<PhotoObject> = (0..list.n_items())
+                .filter_map(|i| list.item(i).and_downcast())
+                .collect();
+            let drop = map.hooks.borrow().drop.clone();
+            let Some(drop) = drop else {
+                return false;
+            };
+            // Once GTK is done with the drag: the confirmation dialog comes up.
+            glib::idle_add_local_once(move || drop(photos, lat, lon));
+            true
+        });
+        widget.add_controller(target);
+    }
+
+    /// Called for the favorite entries of the context menu.
+    pub fn connect_favorite_requests(&self, callback: impl Fn(FavoriteRequest) + 'static) {
+        self.hooks.borrow_mut().favorite = Some(Rc::new(callback));
+    }
+
+    /// Shows these favorites, without moving the view.
+    pub fn set_favorites(&self, favorites: Vec<Favorite>) {
+        self.state.borrow_mut().favorites = Rc::new(favorites);
+        self.fill_bar();
+        self.regroup();
+        self.rebuild_markers(true);
+    }
+
     /// Called when "Remove coordinates…" is chosen in the context menu of a marker.
     pub fn connect_remove_coordinates(&self, callback: impl Fn(Vec<PhotoObject>) + 'static) {
         self.hooks.borrow_mut().remove = Some(Rc::new(callback));
@@ -661,14 +959,17 @@ impl PhotoMap {
     ) {
         // Borrow the hooks only briefly and copy the functions (`Rc::clone`) so the
         // RefCell is not locked while foreign code runs.
-        let (counter, apply, remove) = {
+        let (counter, apply, remove, favorite_hook) = {
             let hooks = self.hooks.borrow();
             (
                 hooks.target_count.clone(),
                 hooks.apply.clone(),
                 hooks.remove.clone(),
+                hooks.favorite.clone(),
             )
         };
+        // The favorite at this place, if there is one.
+        let favorite = coords.and_then(|c| favorites::near(&self.state.borrow().favorites, c));
         let count = counter.map_or(0, |f| f());
 
         let label_apply_coordinates = if count == 0 {
@@ -698,10 +999,41 @@ impl PhotoMap {
         if group.len() > 1 {
             menu.append(Some(&tr("Show group photos…")), Some("ctx.group-view"));
         }
-        let show_pin = group.is_empty();
+        let mut favorite_entries = Vec::new();
+        if favorite_hook.is_some()
+            && let Some((lat, lon)) = coords
+        {
+            let section = gio::Menu::new();
+            match favorite {
+                Some(index) => {
+                    favorite_entries.push((
+                        "favorite-edit",
+                        tr("Edit favorite…"),
+                        FavoriteRequest::Edit(index),
+                    ));
+                    favorite_entries.push((
+                        "favorite-delete",
+                        tr("Delete favorite…"),
+                        FavoriteRequest::Delete(index),
+                    ));
+                }
+                None => favorite_entries.push((
+                    "favorite-create",
+                    tr("Create favorite…"),
+                    FavoriteRequest::Create(lat, lon),
+                )),
+            }
+            for (name, label, _) in &favorite_entries {
+                section.append(Some(label), Some(&format!("ctx.{name}")));
+            }
+            menu.append_section(None, &section);
+        }
+        let show_pin = group.is_empty() && favorite.is_none();
         // Only for markers with a precise position, not for fuzzy ones. A section of
         // its own separates the destructive entry.
-        let removable = coords.is_some() && !group.is_empty();
+        // A merged marker (`expand`) has photos from several places, even if a
+        // favorite gives it a position.
+        let removable = coords.is_some() && !group.is_empty() && expand.is_none();
         if removable {
             let danger = gio::Menu::new();
             danger.append(Some(&remove_label(group.len())), Some("ctx.remove"));
@@ -750,6 +1082,16 @@ impl PhotoMap {
         actions.add_action(&view_action);
         actions.add_action(&large_action);
         actions.add_action(&remove_action);
+        for (name, _, request) in favorite_entries {
+            let action = gio::SimpleAction::new(name, None);
+            let hook = favorite_hook.clone();
+            action.connect_activate(move |_, _| {
+                if let Some(hook) = &hook {
+                    hook(request);
+                }
+            });
+            actions.add_action(&action);
+        }
         if let Some((_, expand)) = expand {
             let expand_action = gio::SimpleAction::new("expand", None);
             expand_action.connect_activate(move |_, _| expand());
@@ -796,6 +1138,11 @@ impl PhotoMap {
         group: Vec<PhotoObject>,
         expand: Option<(String, Rc<dyn Fn()>)>,
     ) {
+        self.attach_marker_keys(widget, coords, group.clone(), expand.clone());
+        // Merged groups have no precise position, so nothing can be dropped there.
+        if let Some(coords) = coords {
+            self.attach_drop_target(widget, coords);
+        }
         let gesture = gtk::GestureClick::builder().button(3).build();
         let map = self.clone();
         gesture.connect_pressed(|gesture, _, _, _| {
@@ -824,6 +1171,199 @@ impl PhotoMap {
             }
         ));
         widget.add_controller(gesture);
+    }
+
+    /// A marker is reached with `Tab`. `Enter` does what a double click does, or
+    /// opens the context menu where there is no double click; `Menu` and
+    /// `Shift+F10` always open the menu.
+    fn attach_marker_keys(
+        &self,
+        widget: &gtk::Box,
+        coords: Option<(f64, f64)>,
+        group: Vec<PhotoObject>,
+        expand: Option<(String, Rc<dyn Fn()>)>,
+    ) {
+        widget.add_css_class("photo-marker");
+        widget.set_focusable(true);
+
+        let keys = gtk::EventControllerKey::new();
+        let map = glib::clone::Downgrade::downgrade(self);
+        keys.connect_key_pressed(move |keys, key, _, state| {
+            let enter = matches!(
+                key,
+                gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::space
+            );
+            if !enter && !is_menu_key(key, state) {
+                return glib::Propagation::Proceed;
+            }
+            let (Some(map), Some(marker)) =
+                (glib::clone::Upgrade::upgrade(&map), keys.widget())
+            else {
+                return glib::Propagation::Proceed;
+            };
+            if let Some((_, expand)) = expand.as_ref().filter(|_| enter) {
+                // Later: the action removes the very marker that has the focus.
+                let expand = Rc::clone(expand);
+                glib::idle_add_local_once(move || {
+                    expand();
+                    map.widget.grab_focus();
+                });
+            } else if let Some(bounds) = marker.compute_bounds(&map.widget) {
+                map.show_context_menu(
+                    f64::from(bounds.center().x()),
+                    f64::from(bounds.center().y()),
+                    coords,
+                    group.clone(),
+                    expand.clone(),
+                );
+            }
+            glib::Propagation::Stop
+        });
+        widget.add_controller(keys);
+    }
+
+    /// The widget that has the keyboard focus in the window of the map.
+    fn focused(&self) -> Option<gtk::Widget> {
+        self.widget.root().and_then(|root| root.focus())
+    }
+
+    /// Is it the map itself? The inner map can take the focus as well.
+    fn map_is_focused(&self) -> bool {
+        let focused = self.focused();
+        focused.as_ref() == Some(self.widget.upcast_ref())
+            || focused == self.widget.map().map(|map| map.upcast())
+    }
+
+    /// The markers that can be seen, in the order of the layer.
+    fn marker_widgets(&self) -> Vec<gtk::Widget> {
+        let mut result = Vec::new();
+        let mut marker = self.layer.first_child();
+        while let Some(current) = marker {
+            if current.is_child_visible()
+                && let Some(widget) = current.first_child()
+                && widget.has_css_class("photo-marker")
+            {
+                result.push(widget);
+            }
+            marker = current.next_sibling();
+        }
+        result
+    }
+
+    /// `Tab` from the map goes through the markers. GTK does not do that by itself:
+    /// it does not look inside a widget that can take the focus. After the last
+    /// marker the focus moves on as usual.
+    fn move_to_marker(&self, backwards: bool) -> glib::Propagation {
+        let markers = self.marker_widgets();
+        let focused = self.focused();
+        let current = markers.iter().position(|m| Some(m) == focused.as_ref());
+        let target = match (current, backwards) {
+            (None, false) if self.map_is_focused() => markers.first().cloned(),
+            (Some(i), false) => markers.get(i + 1).cloned(),
+            (Some(0), true) => Some(self.widget.clone().upcast()),
+            (Some(i), true) => markers.get(i - 1).cloned(),
+            _ => None,
+        };
+        match target {
+            Some(widget) => {
+                widget.grab_focus();
+                glib::Propagation::Stop
+            }
+            None => glib::Propagation::Proceed,
+        }
+    }
+
+    /// The map with the keyboard: arrows move it, `+` and `-` zoom, `Menu` or
+    /// `Shift+F10` opens the menu for the middle of the view.
+    fn map_key(&self, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+        let (dx, dy, dz) = match key {
+            gdk::Key::Left => (-PAN_STEP, 0.0, 0.0),
+            gdk::Key::Right => (PAN_STEP, 0.0, 0.0),
+            gdk::Key::Up => (0.0, -PAN_STEP, 0.0),
+            gdk::Key::Down => (0.0, PAN_STEP, 0.0),
+            gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add => (0.0, 0.0, 1.0),
+            gdk::Key::minus | gdk::Key::KP_Subtract => (0.0, 0.0, -1.0),
+            _ if is_menu_key(key, state) => {
+                self.show_menu_in_the_middle();
+                return glib::Propagation::Stop;
+            }
+            _ => return glib::Propagation::Proceed,
+        };
+        let (Some(viewport), Some(map)) = (self.widget.viewport(), self.widget.map()) else {
+            return glib::Propagation::Proceed;
+        };
+        if dz != 0.0 {
+            map.go_to_full_with_duration(
+                viewport.latitude(),
+                viewport.longitude(),
+                viewport.zoom_level() + dz,
+                KEY_ZOOM_MS,
+            );
+        } else {
+            let (lat, lon) = viewport.widget_coords_to_location(
+                &self.widget,
+                f64::from(self.widget.width()) / 2.0 + dx,
+                f64::from(self.widget.height()) / 2.0 + dy,
+            );
+            map.center_on(lat, lon);
+        }
+        glib::Propagation::Stop
+    }
+
+    /// The context menu for the middle of the view; the red dot shows the place.
+    fn show_menu_in_the_middle(&self) {
+        let Some(viewport) = self.widget.viewport() else {
+            return;
+        };
+        let (x, y) = (
+            f64::from(self.widget.width()) / 2.0,
+            f64::from(self.widget.height()) / 2.0,
+        );
+        let coords = viewport.widget_coords_to_location(&self.widget, x, y);
+        self.show_context_menu(x, y, Some(coords), Vec::new(), None);
+    }
+
+    /// "Enter coordinates…": the way to a place without pointing at it.
+    pub fn enter_coordinates(&self) {
+        let (counter, apply) = {
+            let hooks = self.hooks.borrow();
+            (hooks.target_count.clone(), hooks.apply.clone())
+        };
+        let show = glib::clone::Downgrade::downgrade(self);
+        coordinates::ask(
+            &self.widget,
+            counter.map_or(0, |count| count()),
+            move |lat, lon| {
+                if let Some(map) = glib::clone::Upgrade::upgrade(&show) {
+                    map.show_location(lat, lon);
+                }
+            },
+            move |lat, lon| {
+                if let Some(apply) = &apply {
+                    apply(lat, lon);
+                }
+            },
+        );
+    }
+
+    /// Flies to the place and opens the menu there.
+    fn show_location(&self, lat: f64, lon: f64) {
+        let (Some(viewport), Some(map)) = (self.widget.viewport(), self.widget.map()) else {
+            return;
+        };
+        self.close_fan();
+        let zoom = viewport.zoom_level().max(15.0);
+        map.go_to_full_with_duration(lat, lon, zoom, VIEW_CHANGE_MS);
+        let weak = glib::clone::Downgrade::downgrade(self);
+        glib::timeout_add_local_once(
+            std::time::Duration::from_millis(u64::from(VIEW_CHANGE_MS) + 100),
+            move || {
+                if let Some(map) = glib::clone::Upgrade::upgrade(&weak) {
+                    map.widget.grab_focus();
+                    map.show_menu_in_the_middle();
+                }
+            },
+        );
     }
 
     /// Takes the photos with GPS from the model, groups them into 10 m cells and
@@ -863,33 +1403,58 @@ impl PhotoMap {
             gps_photos.push(photo_object); // `photo_object` is moved
         }
 
-        // Step 1: fixed cells of 10 m. Does not depend on the zoom and is therefore only
-        // computed here, not on every zoom step.
+        {
+            let mut state = self.state.borrow_mut();
+            state.photos = Rc::new(gps_photos.into_iter().zip(points.iter().copied()).collect());
+            state.preferred = None;
+        }
+        self.regroup();
+
+        if fit {
+            self.fit_to(&points); // photos only: favorites do not widen the view
+        }
+        self.rebuild_markers(false);
+    }
+
+    /// Step 1: fixed cells of 10 m from the favorites and photos of the state. Does
+    /// not depend on the zoom and is therefore not computed on every zoom step.
+    fn regroup(&self) {
+        let (favorites, photos) = {
+            let state = self.state.borrow();
+            (Rc::clone(&state.favorites), Rc::clone(&state.photos))
+        };
+        // Favorites come first: the grouping makes the first point of a cell its
+        // leader, so photos gather around them.
+        let points: Vec<(f64, f64)> = favorites
+            .iter()
+            .map(|f| (f.lat, f.lon))
+            .chain(photos.iter().map(|&(_, position)| position))
+            .collect();
         let cells: Vec<CellGroup> = grouping::group_by_distance(&points, GROUP_RADIUS_M)
             .into_iter()
-            .map(|group| CellGroup {
-                lat: group.lat,
-                lon: group.lon,
-                // `clone()` on a GObject only copies the reference count.
-                photos: group
-                    .members
-                    .iter()
-                    .map(|&i| gps_photos[i].clone())
-                    .collect(),
+            .map(|group| {
+                let favorite = group.members.iter().find_map(|&i| favorites.get(i));
+                let (lat, lon) = favorite.map_or((group.lat, group.lon), |f| (f.lat, f.lon));
+                CellGroup {
+                    lat,
+                    lon,
+                    favorite: favorite.cloned(),
+                    // `clone()` on a GObject only copies the reference count.
+                    photos: group
+                        .members
+                        .iter()
+                        .filter_map(|&i| i.checked_sub(favorites.len()))
+                        .map(|i| photos[i].0.clone())
+                        .collect(),
+                }
             })
             .collect();
 
-        // `shown: None` forces `rebuild_markers` to really rebuild.
         self.clear_lines();
-        *self.state.borrow_mut() = State {
-            cells: Rc::new(cells),
-            ..State::default()
-        };
-
-        if fit {
-            self.fit_to(&points);
-        }
-        self.rebuild_markers(false);
+        let mut state = self.state.borrow_mut();
+        state.cells = Rc::new(cells);
+        state.fan = None;
+        state.shown = None; // forces `rebuild_markers` to really rebuild
     }
 
     /// Step 2: merges cells whose markers would overlap at the current zoom level and
@@ -938,12 +1503,14 @@ impl PhotoMap {
             members.iter().flat_map(|c| c.photos.iter()).collect(),
             preferred.as_ref(),
         );
-        let panel = common_panel(&photos);
+        let panels = panels_of(&photos);
+        let favorites: Vec<&Favorite> = members.iter().filter_map(|c| c.favorite.as_ref()).collect();
+        let title = marker_title(&favorites, &photos);
 
         // The thumbnail is the first photo that can be loaded. It arrives in the
         // background (`fill_picture`), the marker is there right away.
         let marker = shumate::Marker::new();
-        marker.set_tooltip_text(Some(&tooltip(&photos)));
+        marker.set_tooltip_text(Some(&title));
 
         // Slice pattern: if it matches "exactly one element", it is a single cell.
         if let [cell] = members.as_slice() {
@@ -952,8 +1519,12 @@ impl PhotoMap {
             // widget is centered. We want the tip at the far top left: (0, 0).
             marker.set_hotspot(0.0, 0.0);
             let (widget, picture) =
-                group_widget_with_picture(None, photos.len(), MarkerKind::Exact, panel);
+                group_widget_with_picture(None, photos.len(), MarkerKind::Exact, panels);
             fill_picture(&picture, &photos);
+            add_favorite_emoji(&picture, &favorites, photos.is_empty());
+            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(
+                &favorites, &photos,
+            ))]);
             self.attach_context_menu(
                 &widget,
                 Some((cell.lat, cell.lon)),
@@ -971,7 +1542,19 @@ impl PhotoMap {
                     .sum::<f64>()
                     / total
             };
-            let center = (weighted(|c| c.lat), weighted(|c| c.lon));
+            // A single favorite leads: the marker sits on it and has its position.
+            // With two of them neither is more right than the other.
+            let leader = match favorites.as_slice() {
+                [favorite] => Some((favorite.lat, favorite.lon)),
+                _ => None,
+            };
+            let center = leader.unwrap_or_else(|| {
+                if photos.is_empty() {
+                    (members[0].lat, members[0].lon)
+                } else {
+                    (weighted(|c| c.lat), weighted(|c| c.lon))
+                }
+            });
 
             marker.set_location(center.0, center.1);
             // Same anchor as the exact marker: the top left corner of the widget.
@@ -982,8 +1565,9 @@ impl PhotoMap {
             } else {
                 MarkerKind::Merged
             };
-            let (widget, picture) = group_widget_with_picture(None, photos.len(), kind, panel);
+            let (widget, picture) = group_widget_with_picture(None, photos.len(), kind, panels);
             fill_picture(&picture, &photos);
+            add_favorite_emoji(&picture, &favorites, photos.is_empty());
             if kind == MarkerKind::MergedNeedsZoom {
                 // Mouse pointer as a magnifier.
                 widget.set_cursor_from_name(Some("zoom-in"));
@@ -1009,8 +1593,11 @@ impl PhotoMap {
             } else {
                 tr("Fan out (double click)")
             };
+            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(
+                &favorites, &photos,
+            ))]);
             let group = photos.iter().map(|&photo| photo.clone()).collect();
-            self.attach_context_menu(&widget, None, group, Some((label, Rc::clone(&expand))));
+            self.attach_context_menu(&widget, leader, group, Some((label, Rc::clone(&expand))));
             on_double_click(&widget, expand);
             marker.set_child(Some(&widget));
         }
@@ -1100,22 +1687,27 @@ impl PhotoMap {
         for (cell, &(lat, lon)) in members.iter().zip(&centers) {
             let photos = preferred_first(cell.photos.iter().collect(), preferred.as_ref());
             let marker = shumate::Marker::new();
-            marker.set_tooltip_text(Some(&tooltip(&photos)));
+            let favorites: Vec<&Favorite> = cell.favorite.iter().collect();
+            marker.set_tooltip_text(Some(&marker_title(&favorites, &photos)));
             marker.set_location(lat, lon);
             marker.set_hotspot(half, half);
             let (widget, picture) = group_widget_with_picture(
                 None,
                 photos.len(),
                 MarkerKind::Fanned,
-                common_panel(&photos),
+                panels_of(&photos),
             );
             fill_picture(&picture, &photos);
+            add_favorite_emoji(&picture, &favorites, photos.is_empty());
             // Swallow clicks so the map below does not close the fan.
             let swallow = gtk::GestureClick::new();
             swallow.connect_pressed(|gesture, _, _, _| {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
             });
             widget.add_controller(swallow);
+            widget.update_property(&[gtk::accessible::Property::Label(&spoken_name(
+                &favorites, &photos,
+            ))]);
             // The real coordinate of the cell, not the slot in the fan.
             self.attach_context_menu(
                 &widget,
@@ -1288,6 +1880,82 @@ mod tests {
         crate::photo_panel::check_menu_targets();
         crate::photo_viewer::check_viewer();
         crate::folder_tree::check_reveal();
+        keyboard_reaches_map_markers_and_dialogs();
+        panel_color_is_the_visible_color();
+        favorites_lead_their_group();
+    }
+
+    /// Without a mouse: the map takes the focus and moves with the arrows, `Tab`
+    /// reaches the markers, and the new dialogs open.
+    fn keyboard_reaches_map_markers_and_dialogs() {
+        let map = PhotoMap::new();
+        let window = adw::Window::builder()
+            .default_width(800)
+            .default_height(600)
+            .content(map.view())
+            .build();
+        window.present();
+        let spin = || {
+            let context = glib::MainContext::default();
+            for _ in 0..150 {
+                context.iteration(false);
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+        };
+        spin();
+
+        let store = gio::ListStore::new::<PhotoObject>();
+        store.append(&photo_at(0, 52.0, 9.0, "a.jpg"));
+        store.append(&photo_at(1, 48.0, 11.0, "b.jpg"));
+        map.show_photos(store.upcast_ref());
+        spin();
+        spin();
+
+        assert!(map.widget.grab_focus());
+        let viewport = map.widget.viewport().unwrap();
+        let before = viewport.longitude();
+        assert_eq!(
+            map.map_key(gdk::Key::Right, gdk::ModifierType::empty()),
+            glib::Propagation::Stop
+        );
+        assert!(viewport.longitude() > before);
+
+        // `Tab` goes from the map through both markers, `Shift+Tab` back.
+        let is_marker = || {
+            map.focused()
+                .is_some_and(|w| w.has_css_class("photo-marker"))
+        };
+        assert_eq!(map.move_to_marker(false), glib::Propagation::Stop);
+        assert!(is_marker());
+        let first = map.focused();
+        assert_eq!(map.move_to_marker(false), glib::Propagation::Stop);
+        assert!(is_marker() && map.focused() != first);
+        // After the last one GTK takes over again.
+        assert_eq!(map.move_to_marker(false), glib::Propagation::Proceed);
+        assert_eq!(map.move_to_marker(true), glib::Propagation::Stop);
+        assert_eq!(map.focused(), first);
+        assert_eq!(map.move_to_marker(true), glib::Propagation::Stop);
+        assert!(map.map_is_focused());
+
+        crate::help::show(&window);
+        crate::coordinates::ask(&window, 1, |_, _| {}, |_, _| {});
+        map.show_menu_in_the_middle();
+        spin();
+        window.destroy();
+
+        // A panel with photos: the cells get their spoken names.
+        let dir = std::env::temp_dir().join(format!("geotagging-a11y-{}", std::process::id()));
+        let settings = crate::settings::Settings::load_from(dir.join("settings.ini"));
+        let panel = crate::photo_panel::photo_panel(0, &settings);
+        panel.store.append(&photo_at(0, 52.0, 9.0, "a.jpg"));
+        let window = adw::Window::builder()
+            .default_width(400)
+            .default_height(400)
+            .content(&panel.widget)
+            .build();
+        window.present();
+        spin();
+        window.destroy();
     }
 
     /// The arrow is only borrowed: afterwards libshumate's hand is back.
@@ -1327,7 +1995,7 @@ mod tests {
     }
 
     /// The panel color must make it all the way to the marker frame: photo -> panel
-    /// -> class on the frame. Mixed groups stay neutral.
+    /// -> class on the frame. Mixed groups carry both.
     fn marker_frames_carry_the_panel_class() {
         let map = PhotoMap::new();
 
@@ -1344,19 +2012,70 @@ mod tests {
         assert_eq!(count_with_class(&layer, "panel-0"), 2); // frame + tip
         assert_eq!(count_with_class(&layer, "panel-1"), 2);
 
-        // One place with photos from BOTH panels: white frame.
+        // One place with photos from BOTH panels: both colors.
         let mixed = gio::ListStore::new::<PhotoObject>();
         mixed.append(&photo_at(0, 52.0, 9.0, "c.jpg"));
         mixed.append(&photo_at(1, 52.0, 9.0, "d.jpg"));
         map.show_photos(mixed.upcast_ref());
         assert_eq!(count_with_class(&layer, "photo-marker-frame"), 1);
-        assert_eq!(count_with_class(&layer, "panel-0"), 0);
-        assert_eq!(count_with_class(&layer, "panel-1"), 0);
+        assert_eq!(count_with_class(&layer, "panel-0"), 2);
+        assert_eq!(count_with_class(&layer, "panel-1"), 2);
     }
 
     /// Not a real test but a preview image of the markers, to check the look without
     /// starting the app:
     /// `PREVIEW_PNG=/tmp/marker.png xvfb-run -a cargo test render_marker_preview -- --ignored`
+    /// The CSS class alone is not enough, the color has to win against the white
+    /// default of the marker CSS. Settings are loaded first, as in the app.
+    fn panel_color_is_the_visible_color() {
+        let settings = crate::settings::Settings::load_from(
+            std::env::temp_dir().join("geotagging-color-test.ini"),
+        );
+        install_marker_css();
+        let tip = gtk::DrawingArea::new();
+        tip.add_css_class("photo-marker-tip");
+        tip.add_css_class("panel-0");
+        assert_eq!(tip.color(), settings.panel_color(0));
+    }
+
+    /// A favorite leads its cell: photos close to it gather on its position, and
+    /// without photos it is a marker of its own. It never counts as a photo.
+    fn favorites_lead_their_group() {
+        let map = PhotoMap::new();
+        map.set_favorites(vec![Favorite {
+            emoji: "🏠".into(),
+            name: "Home".into(),
+            lat: 52.0,
+            lon: 9.0,
+        }]);
+        assert!(!map.has_photos());
+        assert_eq!(map.state.borrow().cells.len(), 1);
+        // One button below the map, named like the favorite.
+        let button = map.bar.first_child().and_downcast::<gtk::Button>();
+        assert_eq!(button.and_then(|b| b.label()).as_deref(), Some("🏠 Home"));
+        let scroller = map.bar.ancestor(gtk::ScrolledWindow::static_type()).unwrap();
+        assert!(scroller.get_visible());
+
+        // About 6 m from the favorite, and one far away.
+        let store = gio::ListStore::new::<PhotoObject>();
+        store.append(&photo_at(0, 52.00005, 9.0, "near.jpg"));
+        store.append(&photo_at(0, 48.0, 11.0, "far.jpg"));
+        map.show_photos(store.upcast_ref());
+        let cells = Rc::clone(&map.state.borrow().cells);
+        assert_eq!(cells.len(), 2);
+        assert_eq!((cells[0].lat, cells[0].lon), (52.0, 9.0));
+        assert!(cells[0].favorite.is_some());
+        assert_eq!(cells[0].photos.len(), 1);
+        assert!(cells[1].favorite.is_none());
+
+        // Deleting it leaves the photos where they are.
+        map.set_favorites(Vec::new());
+        assert!(map.bar.first_child().is_none() && !scroller.get_visible());
+        let cells = Rc::clone(&map.state.borrow().cells);
+        assert_eq!(cells.len(), 2);
+        assert!(cells.iter().all(|c| c.favorite.is_none() && c.photos.len() == 1));
+    }
+
     #[test]
     #[ignore = "only creates a preview image"]
     fn render_marker_preview() {
@@ -1379,14 +2098,14 @@ mod tests {
         let settings = crate::settings::Settings::load_from(
             std::env::temp_dir().join("geotagging-preview-settings.ini"),
         );
-        for (count, kind, panel) in [
-            (1, MarkerKind::Exact, None),
-            (12, MarkerKind::Exact, Some(0)),
-            (5, MarkerKind::Merged, Some(1)),
-            (20, MarkerKind::MergedNeedsZoom, None),
+        for (count, kind, panels) in [
+            (1, MarkerKind::Exact, [false, false]),
+            (12, MarkerKind::Exact, [true, false]),
+            (5, MarkerKind::Merged, [true, true]),
+            (20, MarkerKind::MergedNeedsZoom, [false, true]),
         ] {
             row.append(
-                &group_widget_with_picture(Some(texture.upcast_ref()), count, kind, panel).0,
+                &group_widget_with_picture(Some(texture.upcast_ref()), count, kind, panels).0,
             );
         }
         let _keep = settings;
