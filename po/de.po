@@ -1,0 +1,272 @@
+# German translations for geotagging package.
+# Copyright (C) 2026 THE geotagging'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the geotagging package.
+# Automatically generated, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: geotagging\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-31 14:17+0100\n"
+"PO-Revision-Date: 2026-12-27 12:29+0100\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/apply_dialog.rs:32
+msgid "This photo will receive the position. The file will be modified."
+msgid_plural "These {n} photos will receive the position. The files will be modified."
+msgstr[0] "Dieses Foto erhält die Position. Die Datei wird verändert."
+msgstr[1] "Diese {n} Fotos erhalten die Position. Die Dateien werden verändert."
+
+#: src/apply_dialog.rs:42
+msgid "{n} photo already has a position, which will be replaced."
+msgid_plural "{n} photos already have a position, which will be replaced."
+msgstr[0] "{n} Foto hat schon eine Position, sie wird ersetzt."
+msgstr[1] "{n} Fotos haben schon eine Position, sie wird ersetzt."
+
+#: src/apply_dialog.rs:50
+msgid "Apply coordinates?"
+msgstr "Koordinaten übernehmen?"
+
+#: src/apply_dialog.rs:56
+msgid "Apply"
+msgstr "Übernehmen"
+
+#: src/apply_dialog.rs:56 src/apply_dialog.rs:94
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: src/apply_dialog.rs:83
+msgid "This photo loses its position. The file will be modified."
+msgid_plural "These {n} photos lose their position. The files will be modified."
+msgstr[0] "Dieses Foto verliert seine Position. Die Datei wird verändert."
+msgstr[1] "Diese {n} Fotos verlieren ihre Position. Die Dateien werden verändert."
+
+#: src/apply_dialog.rs:89
+msgid "Remove coordinates?"
+msgstr "Koordinaten löschen?"
+
+#: src/apply_dialog.rs:94
+msgid "Remove"
+msgstr "Löschen"
+
+#: src/apply_dialog.rs:117 src/photo_viewer.rs:356
+msgid "Date unknown"
+msgstr "Aufnahmedatum unbekannt"
+
+#: src/group_dialog.rs:91
+msgid "Photos at this location ({n})"
+msgstr "Fotos an diesem Ort ({n})"
+
+#: src/main.rs:140
+msgid "No photos selected"
+msgstr "Keine Fotos ausgewählt"
+
+#: src/main.rs:143
+msgid "{n} photo selected"
+msgid_plural "{n} photos selected"
+msgstr[0] "{n} Foto ausgewählt"
+msgstr[1] "{n} Fotos ausgewählt"
+
+#: src/main.rs:261 src/preferences.rs:20
+msgid "Preferences"
+msgstr "Einstellungen"
+
+#: src/main.rs:361
+msgid "Not all photos could be written"
+msgstr "Nicht alle Fotos konnten geschrieben werden"
+
+#: src/main.rs:364 src/photo_viewer.rs:96
+msgid "OK"
+msgstr "OK"
+
+#: src/map_view.rs:304
+msgid "{n} photos"
+msgstr "{n} Fotos"
+
+#: src/map_view.rs:675
+msgid "Apply coordinates…"
+msgstr "Koordinaten übernehmen…"
+
+#: src/map_view.rs:678
+msgid "Apply coordinates… ({n} photo)"
+msgid_plural "Apply coordinates… ({n} photos)"
+msgstr[0] "Koordinaten übernehmen… ({n} Foto)"
+msgstr[1] "Koordinaten übernehmen… ({n} Fotos)"
+
+#: src/map_view.rs:694 src/photo_panel.rs:144
+msgid "View large"
+msgstr "Groß anzeigen"
+
+#: src/map_view.rs:699
+msgid "Show group photos…"
+msgstr "Gruppenbilder anzeigen…"
+
+#: src/map_view.rs:1008
+msgid "Zoom in (double click)"
+msgstr "Hineinzoomen (Doppelklick)"
+
+#: src/map_view.rs:1010
+msgid "Fan out (double click)"
+msgstr "Auffächern (Doppelklick)"
+
+#: src/photo_panel.rs:83
+msgid "{total} photo, {with_gps} with GPS"
+msgid_plural "{total} photos, {with_gps} with GPS"
+msgstr[0] "{total} Foto, {with_gps} mit GPS"
+msgstr[1] "{total} Fotos, {with_gps} mit GPS"
+
+#: src/photo_panel.rs:143
+msgid "Show on map (double click)"
+msgstr "Auf der Karte zeigen (Doppelklick)"
+
+#: src/photo_panel.rs:146
+msgid "View large (double click)"
+msgstr "Groß anzeigen (Doppelklick)"
+
+#: src/photo_panel.rs:148 src/photo_viewer.rs:145
+msgid "Open externally…"
+msgstr "Extern öffnen…"
+
+#: src/photo_panel.rs:276
+msgid "Remove coordinates… ({n} photo)"
+msgid_plural "Remove coordinates… ({n} photos)"
+msgstr[0] "Koordinaten löschen… ({n} Foto)"
+msgstr[1] "Koordinaten löschen… ({n} Fotos)"
+
+#: src/photo_panel.rs:282
+msgid "Remove coordinates…"
+msgstr "Koordinaten löschen…"
+
+#: src/photo_panel.rs:297
+msgid "Name"
+msgstr "Name"
+
+#: src/photo_panel.rs:298
+msgid "Date taken"
+msgstr "Aufnahmedatum"
+
+#: src/photo_panel.rs:299
+msgid "Without coordinates first"
+msgstr "Ohne Koordinaten zuerst"
+
+#: src/photo_panel.rs:300
+msgid "With coordinates first"
+msgstr "Mit Koordinaten zuerst"
+
+#: src/photo_panel.rs:333
+msgid "Sort photos"
+msgstr "Fotos sortieren"
+
+#: src/photo_panel.rs:371
+msgid "Choose root folder…"
+msgstr "Root-Ordner wählen…"
+
+#: src/photo_panel.rs:375 src/preferences.rs:96 src/preferences.rs:130
+msgid "Choose folder"
+msgstr "Ordner wählen"
+
+#: src/photo_panel.rs:701
+msgid "Choose root folder"
+msgstr "Root-Ordner wählen"
+
+#: src/photo_panel.rs:761
+msgid "Reading folder…"
+msgstr "Lese Ordner…"
+
+#: src/photo_panel.rs:778
+msgid "Error: {error}"
+msgstr "Fehler: {error}"
+
+#: src/photo_panel.rs:782
+msgid "Error reading the folder"
+msgstr "Fehler beim Lesen des Ordners"
+
+#: src/photo_panel.rs:799
+msgid "Error reading the photos"
+msgstr "Fehler beim Lesen der Fotos"
+
+#: src/photo_panel.rs:822
+msgid "Loading {loaded} of {total}…"
+msgstr "Lade {loaded} von {total}…"
+
+#: src/photo_panel.rs:883
+msgid "Has GPS data"
+msgstr "Hat GPS-Daten"
+
+#: src/photo_viewer.rs:93
+msgid "The photo could not be opened"
+msgstr "Das Foto konnte nicht geöffnet werden"
+
+#: src/photo_viewer.rs:142
+msgid "Zoom out (-)"
+msgstr "Verkleinern (-)"
+
+#: src/photo_viewer.rs:143
+msgid "Fit to window (0)"
+msgstr "An Fenster anpassen (0)"
+
+#: src/photo_viewer.rs:144
+msgid "Zoom in (+)"
+msgstr "Vergrößern (+)"
+
+#: src/photo_viewer.rs:146
+msgid "Previous photo (Page Up)"
+msgstr "Vorheriges Foto (Bild auf)"
+
+#: src/photo_viewer.rs:147
+msgid "Next photo (Page Down)"
+msgstr "Nächstes Foto (Bild ab)"
+
+#: src/photo_viewer.rs:174
+msgid "The picture could not be loaded"
+msgstr "Das Bild konnte nicht geladen werden"
+
+#: src/photo_viewer.rs:359
+msgid "{position} of {count} · {date}"
+msgstr "{position} von {count} · {date}"
+
+#: src/preferences.rs:23
+msgid "Appearance"
+msgstr "Darstellung"
+
+#: src/preferences.rs:28
+msgid "Panel colors"
+msgstr "Panel-Farben"
+
+#: src/preferences.rs:30
+msgid "Photos on the map get a frame in the color of the panel they come from."
+msgstr "Fotos auf der Karte werden mit der Farbe des Panels umrahmt, aus dem sie stammen."
+
+#: src/preferences.rs:33 src/preferences.rs:57
+msgid "Left panel"
+msgstr "Linkes Panel"
+
+#: src/preferences.rs:33 src/preferences.rs:57
+msgid "Right panel"
+msgstr "Rechtes Panel"
+
+#: src/preferences.rs:54
+msgid "Folders"
+msgstr "Ordner"
+
+#: src/preferences.rs:74
+msgid "The panel shows these folders again at the next start."
+msgstr "Das Panel zeigt diese Ordner beim nächsten Start wieder."
+
+#: src/preferences.rs:76
+msgid "Root folder"
+msgstr "Hauptordner"
+
+#: src/preferences.rs:77
+msgid "Shown folder"
+msgstr "Angezeigter Ordner"
+
+#: src/preferences.rs:86
+msgid "None yet"
+msgstr "Noch keiner"

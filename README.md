@@ -1,1 +1,128 @@
-# geotagging
+# Geotagging
+
+A GNOME application that adds GPS coordinates to photos which have none. The map is in the middle, two independent photo panels are on its left and right. Photos that already carry a position appear on the map as thumbnails. You select photos without a position, right click the place on the map and apply its coordinates to them.
+
+Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
+
+## Change log
+
+Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
+
+* 0.7.0 :: UPD: Writing or removing coordinates keeps the date of the file.
+* 0.7.0 :: MTN: Harmless warnings about photo metadata are hidden unless `G_MESSAGES_DEBUG` is set; own messages go through GLib logging.
+* 0.7.0 :: ADD: The panels remember their folders, which can also be changed in the preferences. Photos can be sorted by name, date taken or whether they have coordinates.
+* 0.7.0 :: UPD: A double click on a photo without coordinates opens it large.
+* 0.7.0 :: UPD: The folder tree scrolls an expanded folder to the top and opens at the shown folder.
+* 0.6.0 :: UPD: After coordinates have been applied, the selection in the panels is cleared.
+* 0.6.0 :: ADD: A photo can be viewed large, from a panel or from the map, in its own window with zoom and paging, or opened in the image viewer of the system.
+* 0.5.0 :: ADD: Context menu in the panels. GPS coordinates can be removed, from a panel or a marker, and "Apply coordinates…" now replaces existing positions after a warning. The photo counters follow these changes.
+* 0.4.0 :: UPD: A double click (or `Enter`) on a photo in a panel shows it on the map; a single click only selects. Merged groups fan out on a double click and offer a context menu. The mouse pointer is an arrow while the right button is pressed, the menu opens on release.
+* 0.3.0 :: UPD: Thumbnails in the panels and in the group view show the whole picture in a square box instead of cropping it.
+* 0.2.0 :: ADD: Translation support via gettext. English is the source language, a German translation is included.
+* 0.2.0 :: DOC: README added, code comments in English, SPDX license headers.
+* 0.1.0 :: ADD: Alpha version with two photo panels, map with grouped markers and fan-out, writing GPS coordinates into JPEG files, preferences for the panel colors, license GPL-3.0-or-later.
+
+## Requirements
+
+* GTK 4.12 or newer, libadwaita 1.5 or newer, libshumate 1.5 or newer, gexiv2
+* Rust 1.88 or newer (developed with 1.95)
+* Internet access for the map tiles (OpenStreetMap)
+* Optional: GeoClue, to center the map on your location at startup
+* Optional: gettext, to build the translations
+
+On Ubuntu:
+
+```sh
+sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev libshumate-dev libgexiv2-dev gettext
+```
+
+## Limitations
+
+* Only JPEG files (`.jpg`, `.jpeg`).
+* No altitude is written.
+* The file keeps its old modification date. A backup or sync tool that only looks at date and size could miss a change.
+* The files are changed directly. There is no backup and no undo.
+* Above a map scale of about 1 km, groups with more than 12 subgroups cannot be fanned out. Zoom in first.
+* There is no installation package yet. The application runs from the source folder.
+
+## Installation
+
+```sh
+git clone https://github.com/docmcfly/geotagging.git
+cd geotagging
+./po/build.sh   # compiles the translations
+cargo run
+```
+
+Without `./po/build.sh` the application appears in English.
+
+Tests need a display, for example a virtual one:
+
+```sh
+xvfb-run -a cargo test
+```
+
+## Configuration
+
+Open the preferences with the main menu or `Ctrl+,` to choose the color of each panel. Photos on the map get a frame in the color of the panel they come from. A group with photos from both panels has a white frame.
+
+The page "Folders" shows the root folder and the shown folder of each panel and lets you change them. A folder chosen outside the root becomes the root as well.
+
+The settings are stored in `~/.config/geotagging/settings.ini`.
+
+## Using
+
+### Choosing photos
+
+Each panel starts at your "Pictures" folder. The icon button in the panel header chooses another root folder, the folder name opens the tree of its subfolders. A click on a folder without subfolders loads its photos. A folder with subfolders is expanded by the first click and loaded by the second. The expanded folder moves to the top of the list. When the tree is opened again, it shows the current folder in bold.
+
+At the next start each panel shows its last folder again, if it is still there. The sort button in the panel footer orders the photos by name, date taken, or with those without (or with) coordinates first.
+
+Thumbnails are square and always show the whole picture; the free space is shaded.
+
+Photos with GPS coordinates carry a marker in the panel. The footer shows the number of photos and changes the thumbnail size.
+
+### Looking at a photo
+
+Double click a photo without coordinates, or right click any photo in a panel:
+
+* "View large" opens it in a window of its own, so that you can compare details with the map. The next photo is shown in the same window, and you can page through all photos of the panel.
+* "Open externally…" opens it in the image viewer of your system.
+
+In the large view the mouse wheel zooms, dragging moves the picture and a double click switches between the whole picture and the original size. Keys: `+` and `-` zoom, `0` fits the picture to the window, `1` shows the original size, `Page Up` and `Page Down` show the previous and next photo, `Escape` closes. The left and right arrow keys page as long as the whole picture is visible; in a zoomed picture the arrow keys move it.
+
+### The map
+
+"View large" is also in the context menu of a marker, and a click on a picture in "Show group photos…" opens it large. Both page through the photos of that place.
+
+While no folder is loaded, the map shows the region of your time zone, or your location if GeoClue provides it.
+
+Photos within 10 m form a group. Groups that would overlap on screen are merged into one marker:
+
+* Double click fans the groups out on a circle, with lines to their real positions. A click on the empty map or `Escape` closes the fan.
+* At large scales with more than 12 subgroups the marker shows a magnifier; a double click then zooms in until the groups separate.
+* Right click offers the same, and "Show group photos…".
+
+A double click (or `Enter`) on a photo in a panel centers the map on it and shows it as the thumbnail of its group. A photo without coordinates opens in the large view instead.
+
+### Applying coordinates
+
+1. Select one or more photos in the panels (`Ctrl` or `Shift` for several).
+2. Right click the place on the map, or a marker with a tip to take over its position. The menu opens when you release the button.
+3. Choose "Apply coordinates…" and confirm.
+
+Afterwards the selection is cleared, so the next coordinate does not hit the same photos by mistake. Selected photos that already have a position get the new one. The confirmation dialog says how many positions will be replaced.
+
+### Removing coordinates
+
+Right click a photo in a panel, or a marker with a tip, and choose "⚠ Remove coordinates…". In a panel this applies only to the photo you clicked. In the panel the menu also offers "Show on map" and opens from the keyboard with the `Menu` key or `Shift+F10`.
+
+If a marker stands for several photos, the context menu also offers "Show group photos…".
+
+## Messages
+
+Warnings and errors appear in the terminal, or in the system journal if the application was started from the desktop (`journalctl --user _COMM=geotagging`). `G_MESSAGES_DEBUG=all` also shows the detailed messages about photo metadata.
+
+## Known issues
+
+* The compass directions in coordinates (N, S, E, W) are not translated.
