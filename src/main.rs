@@ -181,22 +181,19 @@ fn build_ui(app: &adw::Application) {
 
     // "Apply coordinates…": first show the confirmation dialog, on "Apply" write
     // into the files.
-    map.connect_apply_coordinates(clone!(
-        #[weak]
-        map,
-        #[strong]
-        after_change,
-        #[strong(rename_to = west_selection)]
-        west.selection,
-        #[strong(rename_to = east_selection)]
-        east.selection,
-        move |lat, lon| {
-            let mut targets = photo_panel::selected(&west_selection);
-            targets.extend(photo_panel::selected(&east_selection));
+    // Asks for confirmation, then writes the position into the photos.
+    let request_apply: Rc<dyn Fn(Vec<photo_object::PhotoObject>, f64, f64)> = {
+        let parent = ObjectExt::downgrade(map.widget());
+        let after_change = Rc::clone(&after_change);
+        let west_selection = west.selection.clone();
+        let east_selection = east.selection.clone();
+        Rc::new(move |targets, lat, lon| {
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
             if targets.is_empty() {
                 return;
             }
-            let parent = map.widget().clone();
             let on_confirm = clone!(
                 #[strong]
                 after_change,
@@ -216,8 +213,23 @@ fn build_ui(app: &adw::Application) {
                 }
             );
             apply_dialog::confirm(&parent, targets, lat, lon, on_confirm);
+        })
+    };
+    // From the context menu: the selected photos. By drag and drop: the dragged ones.
+    map.connect_apply_coordinates(clone!(
+        #[strong]
+        request_apply,
+        #[strong(rename_to = west_selection)]
+        west.selection,
+        #[strong(rename_to = east_selection)]
+        east.selection,
+        move |lat, lon| {
+            let mut targets = photo_panel::selected(&west_selection);
+            targets.extend(photo_panel::selected(&east_selection));
+            request_apply(targets, lat, lon);
         }
     ));
+    map.connect_drop_photos(move |photos, lat, lon| request_apply(photos, lat, lon));
 
     // "Remove coordinates…", from a panel or from a marker: the same way.
     let request_removal: Rc<dyn Fn(Vec<photo_object::PhotoObject>)> = {

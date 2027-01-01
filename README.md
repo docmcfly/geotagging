@@ -8,6 +8,7 @@ Written in Rust with GTK 4, libadwaita and libshumate. This is an early alpha.
 
 Not every version listed here has been released. Especially during larger restructurings, intermediate steps are listed as versions of their own, so that it stays clear how the finally released state was reached.
 
+* 0.9.0 :: ADD: Photos can be dragged from a panel onto a marker to give them its position.
 * 0.8.0 :: ADD: "Enter coordinates…" to apply or look up a typed or pasted position.
 * 0.8.0 :: ADD: Help dialog with all mouse gestures and keys.
 * 0.8.0 :: UPD: The map and its markers can be used with the keyboard, and screen readers get names for markers and photos.
@@ -119,6 +120,10 @@ A double click (or `Enter`) on a photo in a panel centers the map on it and show
 3. Choose "Apply coordinates…" and confirm.
 
 Afterwards the selection is cleared, so the next coordinate does not hit the same photos by mistake. Selected photos that already have a position get the new one. The confirmation dialog says how many positions will be replaced.
+
+### Drag and drop
+
+Drag a photo from a panel onto a marker to give it the marker's position; the usual confirmation follows. If the dragged photo is selected, all selected photos come along. Merged markers have no precise position and accept nothing: fan them out first and drop on one of the thumbnails.
 
 ### Entering coordinates
 

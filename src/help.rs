@@ -29,6 +29,10 @@ fn sections() -> Vec<Section> {
             tr("Map"),
             vec![
                 pair(tr("Apply coordinates"), tr("Right click on the place")),
+                pair(
+                    tr("Apply the position of a marker"),
+                    tr("Drag photos onto it"),
+                ),
                 pair(tr("Fan out a group"), tr("Double click or Enter")),
                 pair(tr("Close the fan"), tr("Escape or click on the map")),
                 pair(tr("Reach the markers"), tr("Tab and Shift+Tab")),

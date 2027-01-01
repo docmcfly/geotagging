@@ -74,6 +74,11 @@ const MARKER_CSS: &str = "
     outline: 3px solid #3584e4;
     outline-offset: -3px;
 }
+.photo-marker:drop(active) {
+    outline: 4px solid #33d17a;
+    outline-offset: 2px;
+    box-shadow: none;
+}
 .photo-marker:focus-visible {
     outline: 3px solid #3584e4;
     outline-offset: 2px;
@@ -418,6 +423,8 @@ struct Hooks {
     target_count: Option<Rc<dyn Fn() -> usize>>,
     /// The user wants to apply the coordinate (latitude, longitude) to the targets.
     apply: Option<Rc<dyn Fn(f64, f64)>>,
+    /// Photos were dragged onto a marker: give them its position.
+    drop: Option<Rc<dyn Fn(Vec<PhotoObject>, f64, f64)>>,
     /// The user wants to remove the position of these photos.
     remove: Option<Rc<dyn Fn(Vec<PhotoObject>)>>,
 }
@@ -686,6 +693,37 @@ impl PhotoMap {
         self.hooks.borrow_mut().apply = Some(Rc::new(callback));
     }
 
+    /// Called when photos are dropped on a marker with a precise position, with
+    /// the photos and that position.
+    pub fn connect_drop_photos(&self, callback: impl Fn(Vec<PhotoObject>, f64, f64) + 'static) {
+        self.hooks.borrow_mut().drop = Some(Rc::new(callback));
+    }
+
+    /// A marker accepts photos dragged from a panel.
+    fn attach_drop_target(&self, widget: &gtk::Box, (lat, lon): (f64, f64)) {
+        let target = gtk::DropTarget::new(gio::ListStore::static_type(), gdk::DragAction::COPY);
+        let map = glib::clone::Downgrade::downgrade(self);
+        target.connect_drop(move |_, value, _, _| {
+            let (Some(map), Ok(list)) = (
+                glib::clone::Upgrade::upgrade(&map),
+                value.get::<gio::ListStore>(),
+            ) else {
+                return false;
+            };
+            let photos: Vec<PhotoObject> = (0..list.n_items())
+                .filter_map(|i| list.item(i).and_downcast())
+                .collect();
+            let drop = map.hooks.borrow().drop.clone();
+            let Some(drop) = drop else {
+                return false;
+            };
+            // Once GTK is done with the drag: the confirmation dialog comes up.
+            glib::idle_add_local_once(move || drop(photos, lat, lon));
+            true
+        });
+        widget.add_controller(target);
+    }
+
     /// Called when "Remove coordinates…" is chosen in the context menu of a marker.
     pub fn connect_remove_coordinates(&self, callback: impl Fn(Vec<PhotoObject>) + 'static) {
         self.hooks.borrow_mut().remove = Some(Rc::new(callback));
@@ -847,6 +885,10 @@ impl PhotoMap {
         expand: Option<(String, Rc<dyn Fn()>)>,
     ) {
         self.attach_marker_keys(widget, coords, group.clone(), expand.clone());
+        // Merged groups have no precise position, so nothing can be dropped there.
+        if let Some(coords) = coords {
+            self.attach_drop_target(widget, coords);
+        }
         let gesture = gtk::GestureClick::builder().button(3).build();
         let map = self.clone();
         gesture.connect_pressed(|gesture, _, _, _| {

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: geotagging\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 11:15+0100\n"
+"POT-Creation-Date: 2027-01-01 12:47+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -60,7 +60,7 @@ msgstr ""
 msgid "Date unknown"
 msgstr ""
 
-#: src/coordinates.rs:157 src/help.rs:52
+#: src/coordinates.rs:157 src/help.rs:56
 msgid "Enter coordinates"
 msgstr ""
 
@@ -80,7 +80,15 @@ msgstr ""
 msgid "Not understood yet"
 msgstr ""
 
-#: src/group_dialog.rs:91
+#: src/group_dialog.rs:65 src/map_view.rs:387
+msgid "left panel"
+msgstr ""
+
+#: src/group_dialog.rs:65 src/map_view.rs:388
+msgid "right panel"
+msgstr ""
+
+#: src/group_dialog.rs:102
 msgid "Photos at this location ({n})"
 msgstr ""
 
@@ -96,7 +104,7 @@ msgstr ""
 msgid "Select"
 msgstr ""
 
-#: src/help.rs:23 src/help.rs:24 src/help.rs:32
+#: src/help.rs:23 src/help.rs:24 src/help.rs:36
 msgid "Double click or Enter"
 msgstr ""
 
@@ -104,15 +112,15 @@ msgstr ""
 msgid "View large (without coordinates)"
 msgstr ""
 
-#: src/help.rs:25 src/help.rs:35
+#: src/help.rs:25 src/help.rs:39
 msgid "Context menu"
 msgstr ""
 
-#: src/help.rs:25 src/help.rs:35
+#: src/help.rs:25 src/help.rs:39
 msgid "Right click, Menu key or Shift+F10"
 msgstr ""
 
-#: src/help.rs:29 src/map_view.rs:591
+#: src/help.rs:29 src/map_view.rs:602
 msgid "Map"
 msgstr ""
 
@@ -124,103 +132,111 @@ msgstr ""
 msgid "Right click on the place"
 msgstr ""
 
-#: src/help.rs:32
+#: src/help.rs:33
+msgid "Apply the position of a marker"
+msgstr ""
+
+#: src/help.rs:34
+msgid "Drag photos onto it"
+msgstr ""
+
+#: src/help.rs:36
 msgid "Fan out a group"
 msgstr ""
 
-#: src/help.rs:33
+#: src/help.rs:37
 msgid "Close the fan"
 msgstr ""
 
-#: src/help.rs:33
+#: src/help.rs:37
 msgid "Escape or click on the map"
 msgstr ""
 
-#: src/help.rs:34
+#: src/help.rs:38
 msgid "Reach the markers"
 msgstr ""
 
-#: src/help.rs:34
+#: src/help.rs:38
 msgid "Tab and Shift+Tab"
 msgstr ""
 
-#: src/help.rs:36
+#: src/help.rs:40
 msgid "Arrow keys, + and -"
 msgstr ""
 
-#: src/help.rs:36
+#: src/help.rs:40
 msgid "Move and zoom (map focused)"
 msgstr ""
 
-#: src/help.rs:40
+#: src/help.rs:44
 msgid "Large view"
 msgstr ""
 
-#: src/help.rs:42
+#: src/help.rs:46
 msgid "Mouse wheel, + and -"
 msgstr ""
 
-#: src/help.rs:42
+#: src/help.rs:46
 msgid "Zoom"
 msgstr ""
 
-#: src/help.rs:43
+#: src/help.rs:47
 msgid "0 / 1, or double click"
 msgstr ""
 
-#: src/help.rs:43
+#: src/help.rs:47
 msgid "Fit to window / original size"
 msgstr ""
 
-#: src/help.rs:44
+#: src/help.rs:48
 msgid "Drag, arrow keys"
 msgstr ""
 
-#: src/help.rs:44
+#: src/help.rs:48
 msgid "Move"
 msgstr ""
 
-#: src/help.rs:45
+#: src/help.rs:49
 msgid "Page Up / Page Down, arrow keys"
 msgstr ""
 
-#: src/help.rs:45
+#: src/help.rs:49
 msgid "Previous / next photo"
 msgstr ""
 
-#: src/help.rs:46
+#: src/help.rs:50
 msgid "Close"
 msgstr ""
 
-#: src/help.rs:46
+#: src/help.rs:50
 msgid "Escape"
 msgstr ""
 
-#: src/help.rs:50
+#: src/help.rs:54
 msgid "General"
 msgstr ""
 
-#: src/help.rs:52
+#: src/help.rs:56
 msgid "Ctrl+G"
 msgstr ""
 
-#: src/help.rs:53
+#: src/help.rs:57
 msgid "Ctrl+,"
 msgstr ""
 
-#: src/help.rs:53 src/main.rs:268 src/preferences.rs:20
+#: src/help.rs:57 src/main.rs:280 src/preferences.rs:20
 msgid "Preferences"
 msgstr ""
 
-#: src/help.rs:54
+#: src/help.rs:58
 msgid "F1"
 msgstr ""
 
-#: src/help.rs:54 src/help.rs:95 src/main.rs:269
+#: src/help.rs:58 src/help.rs:99 src/main.rs:281
 msgid "Help"
 msgstr ""
 
-#: src/help.rs:65
+#: src/help.rs:69
 msgid "Photos with coordinates appear on the map. To give photos a position, select them in a panel, right click the place on the map and choose “Apply coordinates…”. The files are changed directly and there is no undo."
 msgstr ""
 
@@ -234,57 +250,49 @@ msgid_plural "{n} photos selected"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/main.rs:265
+#: src/main.rs:277
 msgid "Enter coordinates…"
 msgstr ""
 
-#: src/main.rs:387
+#: src/main.rs:399
 msgid "Not all photos could be written"
 msgstr ""
 
-#: src/main.rs:390 src/photo_viewer.rs:96
+#: src/main.rs:402 src/photo_viewer.rs:96
 msgid "OK"
 msgstr ""
 
-#: src/map_view.rs:324
+#: src/map_view.rs:333
 msgid "{n} photos"
 msgstr ""
 
-#: src/map_view.rs:378
-msgid "left panel"
-msgstr ""
-
-#: src/map_view.rs:379
-msgid "right panel"
-msgstr ""
-
-#: src/map_view.rs:380
+#: src/map_view.rs:389
 msgid "both panels"
 msgstr ""
 
-#: src/map_view.rs:721
+#: src/map_view.rs:763
 msgid "Apply coordinates…"
 msgstr ""
 
-#: src/map_view.rs:724
+#: src/map_view.rs:766
 msgid "Apply coordinates… ({n} photo)"
 msgid_plural "Apply coordinates… ({n} photos)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/map_view.rs:740 src/photo_panel.rs:144
+#: src/map_view.rs:782 src/photo_panel.rs:209
 msgid "View large"
 msgstr ""
 
-#: src/map_view.rs:745
+#: src/map_view.rs:787
 msgid "Show group photos…"
 msgstr ""
 
-#: src/map_view.rs:1249
+#: src/map_view.rs:1295
 msgid "Zoom in (double click)"
 msgstr ""
 
-#: src/map_view.rs:1251
+#: src/map_view.rs:1297
 msgid "Fan out (double click)"
 msgstr ""
 
@@ -294,85 +302,85 @@ msgid_plural "{total} photos, {with_gps} with GPS"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/photo_panel.rs:143
+#: src/photo_panel.rs:208
 msgid "Show on map (double click)"
 msgstr ""
 
-#: src/photo_panel.rs:146
+#: src/photo_panel.rs:211
 msgid "View large (double click)"
 msgstr ""
 
-#: src/photo_panel.rs:148 src/photo_viewer.rs:145
+#: src/photo_panel.rs:213 src/photo_viewer.rs:145
 msgid "Open externally…"
 msgstr ""
 
-#: src/photo_panel.rs:276
+#: src/photo_panel.rs:341
 msgid "Remove coordinates… ({n} photo)"
 msgid_plural "Remove coordinates… ({n} photos)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/photo_panel.rs:282
+#: src/photo_panel.rs:347
 msgid "Remove coordinates…"
 msgstr ""
 
-#: src/photo_panel.rs:297
+#: src/photo_panel.rs:362
 msgid "Name"
 msgstr ""
 
-#: src/photo_panel.rs:298
+#: src/photo_panel.rs:363
 msgid "Date taken"
 msgstr ""
 
-#: src/photo_panel.rs:299
+#: src/photo_panel.rs:364
 msgid "Without coordinates first"
 msgstr ""
 
-#: src/photo_panel.rs:300
+#: src/photo_panel.rs:365
 msgid "With coordinates first"
 msgstr ""
 
-#: src/photo_panel.rs:333
+#: src/photo_panel.rs:398
 msgid "Sort photos"
 msgstr ""
 
-#: src/photo_panel.rs:371
+#: src/photo_panel.rs:436
 msgid "Choose root folder…"
 msgstr ""
 
-#: src/photo_panel.rs:375 src/preferences.rs:96 src/preferences.rs:130
+#: src/photo_panel.rs:440 src/preferences.rs:96 src/preferences.rs:130
 msgid "Choose folder"
 msgstr ""
 
-#: src/photo_panel.rs:701
+#: src/photo_panel.rs:766
 msgid "Choose root folder"
 msgstr ""
 
-#: src/photo_panel.rs:761
+#: src/photo_panel.rs:826
 msgid "Reading folder…"
 msgstr ""
 
-#: src/photo_panel.rs:778
+#: src/photo_panel.rs:843
 msgid "Error: {error}"
 msgstr ""
 
-#: src/photo_panel.rs:782
+#: src/photo_panel.rs:847
 msgid "Error reading the folder"
 msgstr ""
 
-#: src/photo_panel.rs:799
+#: src/photo_panel.rs:864
 msgid "Error reading the photos"
 msgstr ""
 
-#: src/photo_panel.rs:822
+#: src/photo_panel.rs:887
 msgid "Loading {loaded} of {total}…"
 msgstr ""
 
-#: src/photo_panel.rs:883 src/photo_panel.rs:975
+#: src/photo_panel.rs:948 src/photo_panel.rs:1041
 msgid "Has GPS data"
 msgstr ""
 
-#: src/photo_panel.rs:977
+#: src/photo_panel.rs:1043
 msgid "no coordinates"
 msgstr ""
 
